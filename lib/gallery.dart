@@ -9,6 +9,7 @@ Future<void> pickFamilyPhoto(Family family, {required bool avatar}) async {
     final size = avatar ? 480.0 : 1600.0;
     final picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
+      requestFullMetadata: false,
       maxWidth: size,
       maxHeight: size,
       imageQuality: avatar ? 84 : 82,

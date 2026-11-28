@@ -190,7 +190,17 @@ class _SplashState extends State<Splash> with SingleTickerProviderStateMixin {
   late final AnimationController animation = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1450),
-  )..repeat();
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      animation.stop();
+    } else if (!animation.isAnimating) {
+      animation.repeat();
+    }
+  }
 
   @override
   void dispose() {

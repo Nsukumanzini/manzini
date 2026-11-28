@@ -273,6 +273,7 @@ class Family extends ChangeNotifier {
           .timeout(const Duration(seconds: 8));
       if (client.auth.currentUser?.id != userId) return;
       final roster = rows.map(Member.fromJson).toList();
+      final wasSignedIn = me != null;
       me = roster.where((member) => member.userId == userId).firstOrNull;
       if (me == null) {
         _clear();
@@ -281,7 +282,7 @@ class Family extends ChangeNotifier {
         return;
       }
       members = roster;
-      if (!_disposed) syncError = null;
+      if (!wasSignedIn) syncError = null;
       unawaited(
         _signImages(roster.map((member) => member.avatarPath).nonNulls),
       );
