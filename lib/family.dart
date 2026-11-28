@@ -144,6 +144,8 @@ class Family extends ChangeNotifier {
             ? details['error'] as String
             : 'Could not use this invitation. Check your details and try again.',
       );
+    } on AuthRetryableFetchException {
+      throw const ApiFailure('Could not reach the family space. Try again.');
     } on AuthException catch (error) {
       throw ApiFailure(error.message);
     } on ApiFailure {
