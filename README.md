@@ -1,30 +1,29 @@
 # Manzini Family
 
-A private Flutter app with a shared family chat, member directory, and
-single-use invitations. Supabase handles sign-in, saved messages, member
-permissions, and real-time updates. Vercel serves the web app.
+A private Flutter family gallery, group chat, and member directory. Supabase
+handles account access, real-time updates, and private photo storage. Vercel
+serves the web app.
 
-## Invite your family
+## Use the family space
 
-1. Open the family website with the organizer account.
-2. Go to **Family → Invite family member**. Enter their name and email.
-3. Choose **Copy invitation** and send it privately to that family member.
-4. They open the website, choose **I have an invitation**, and enter the
-   invited email, code, and a password. They can use **Sign in** on their
-   other devices.
-
-Codes expire after seven days, work once, and are replaced when the organizer
-issues a new code for the same address. The app shows the latest 100 messages.
-New messages arrive through Supabase Realtime, with periodic syncing as a fallback.
+- Sign in with your family display name and password. The name is
+  case-insensitive. Existing members use their current password.
+- **Gallery** opens first. Choose **Add photo** to share a picture.
+- Open the account menu and choose **Change profile photo** to update your avatar.
+- **Chat** loads the latest 100 messages when you first open it.
+- To add someone, an organizer opens **Family → Add family member**, enters a
+  unique name, and shares the generated password privately. The family
+  member has seven days to use it for their first sign-in. They use the same
+  name and password on later visits.
 
 ## Run locally
 
 Use Flutter 3.50.1 and run `flutter pub get`. Without backend configuration,
-`flutter run -d chrome` opens demo mode with sample data.
+`flutter run -d chrome` opens demo mode with sample members and messages.
 
 For the connected app, use the Supabase project URL and its **publishable**
-key. Dart defines are included in the client build. Keep the Supabase
-service role key in the Supabase Edge Functions runtime.
+key. Dart defines are included in the client build. Keep service-role keys
+in the Supabase Edge Functions runtime.
 
 ```sh
 flutter run -d chrome \
@@ -35,16 +34,14 @@ flutter run -d chrome \
 
 ## Deploy or rebuild
 
-The GitHub repository contains the Supabase migration, the `family-join`
-Edge Function, and the Vercel build configuration. To recreate the backend in
-a separate Supabase project, link the project with the Supabase CLI, run
-`supabase db push`, and deploy `family-join` with `supabase functions deploy
-family-join`. The function accepts a one-time invitation and creates a
-Supabase Auth account. Supabase validates membership on each data request.
+Apply the migrations with `supabase db push`, then deploy the `family-login`
+and `family-join` Edge Functions. The name-based entry point validates
+passwords with Supabase Auth. Gallery images and avatars are served using
+short-lived signed URLs from the private `family-photos` bucket.
 
-To bootstrap a new organizer, generate a 48-character random hexadecimal code
-locally, compute its SHA-256 hash, and run the following in the Supabase SQL
-editor. Keep the code private and put only the hash in SQL.
+To bootstrap a new organizer, generate a 48-character random hexadecimal
+password locally, compute its SHA-256 hash, and run the following in the
+Supabase SQL editor. Keep the password private and put only the hash in SQL.
 
 ```sql
 insert into family_private.invites(email, name, code_hash, can_invite, expires_at)
@@ -52,11 +49,10 @@ values ('organizer@example.com', 'Organizer', decode('SHA256_HEX', 'hex'),
         true, now() + interval '7 days');
 ```
 
-The organizer joins at the website using that email and code.
-For Vercel builds, set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and
-`FAMILY_WEB_URL` in the project environment. The build script produces
-`build/web`.
+The organizer enters the chosen name and password at sign-in. For Vercel,
+set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `FAMILY_WEB_URL`.
+The build script produces `build/web`.
 
-Android and iPhone builds use the same Dart defines. Use
-`flutter build appbundle` for Android and `flutter build ipa` on macOS with
+Android and iPhone use the same Dart defines. Build with
+`flutter build appbundle` for Android or `flutter build ipa` on macOS with
 Xcode for iPhone. Native store distribution requires platform signing.

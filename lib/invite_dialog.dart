@@ -6,7 +6,6 @@ import 'family.dart';
 
 class InviteDialog extends StatefulWidget {
   const InviteDialog({super.key, required this.family});
-
   final Family family;
 
   @override
@@ -15,7 +14,6 @@ class InviteDialog extends StatefulWidget {
 
 class _InviteDialogState extends State<InviteDialog> {
   final name = TextEditingController();
-  final email = TextEditingController();
   String? code;
   String? error;
   bool busy = false;
@@ -28,8 +26,8 @@ class _InviteDialogState extends State<InviteDialog> {
       error = null;
     });
     try {
-      final invitation = await widget.family.issueInvite(name.text, email.text);
-      if (mounted) setState(() => code = invitation);
+      final password = await widget.family.issueInvite(name.text);
+      if (mounted) setState(() => code = password);
     } on ApiFailure catch (failure) {
       if (mounted) setState(() => error = failure.message);
     } finally {
@@ -38,23 +36,22 @@ class _InviteDialogState extends State<InviteDialog> {
   }
 
   Future<void> copy() async {
-    final url = const String.fromEnvironment('FAMILY_WEB_URL');
+    const url = String.fromEnvironment('FAMILY_WEB_URL');
     final destination = url.isEmpty
         ? 'Open Manzini Family.'
         : 'Open Manzini Family at $url.';
     try {
       await Clipboard.setData(
         ClipboardData(
-          text:
-              '$destination Choose “I have an invitation”.\n'
-              'Email: ${email.text.trim()}\nInvitation code: $code\n'
-              'This invitation expires in seven days.',
+          text: '$destination\nName: ${name.text.trim()}\nPassword: $code',
         ),
       );
       if (mounted) setState(() => copied = true);
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Select the code above to copy it manually.');
+        setState(
+          () => error = 'Select the password above to copy it manually.',
+        );
       }
     }
   }
@@ -62,52 +59,45 @@ class _InviteDialogState extends State<InviteDialog> {
   @override
   void dispose() {
     name.dispose();
-    email.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final invitation = code;
+    final password = code;
     return AlertDialog(
       title: Text(
-        invitation == null ? 'Invite a family member' : 'Invitation ready',
+        password == null ? 'Add a family member' : 'Sign-in details ready',
       ),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (invitation == null) ...[
+          if (password == null) ...[
             TextField(
               controller: name,
-              enabled: !busy,
-              textCapitalization: TextCapitalization.words,
+              readOnly: busy,
               maxLength: 60,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => issue(),
               decoration: const InputDecoration(
                 labelText: 'Family member’s name',
                 counterText: '',
               ),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: email,
-              enabled: !busy,
-              keyboardType: TextInputType.emailAddress,
-              onSubmitted: (_) => issue(),
-              decoration: const InputDecoration(
-                labelText: 'Family member’s email',
-              ),
+            const SizedBox(height: 12),
+            const Text(
+              'Use a unique name. A new password replaces any unused one for this name.',
             ),
-            const SizedBox(height: 14),
-            const Text('A new code replaces any unused code for this email.'),
           ] else ...[
             Text(
-              'For ${email.text.trim()}. Share this code privately. It expires after seven days.',
+              'Share this password privately with ${name.text.trim()}. They have seven days to sign in for the first time.',
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             SelectableText(
-              invitation,
+              password,
               style: const TextStyle(fontFamily: 'monospace'),
             ),
           ],
@@ -123,18 +113,18 @@ class _InviteDialogState extends State<InviteDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(invitation == null ? 'Cancel' : 'Done'),
+          child: Text(password == null ? 'Cancel' : 'Done'),
         ),
-        if (invitation == null)
+        if (password == null)
           FilledButton(
             onPressed: busy ? null : issue,
-            child: Text(busy ? 'Creating…' : 'Create invitation'),
+            child: Text(busy ? 'Creating…' : 'Create sign-in'),
           )
         else
           FilledButton.icon(
             onPressed: copy,
             icon: const Icon(Icons.copy_rounded),
-            label: Text(copied ? 'Copied' : 'Copy invitation'),
+            label: Text(copied ? 'Copied' : 'Copy sign-in details'),
           ),
       ],
     );

@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:ui';
+import 'dart:math' as math;
 
 // The SDK Material library keeps this app compatible across Flutter 3.x.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'family.dart';
+import 'gallery.dart';
 import 'invite_dialog.dart';
 
 void main() {
@@ -18,7 +19,7 @@ const lavender = Color(0xffc9b4ff);
 const muted = Color(0xffb8afc8);
 const mint = Color(0xffa9ead4);
 const edge = Color(0xff383049);
-const heroAsset = 'assets/family.webp';
+const splashAsset = 'assets/splash-family.webp';
 
 class ManziniApp extends StatefulWidget {
   const ManziniApp({super.key});
@@ -29,15 +30,11 @@ class ManziniApp extends StatefulWidget {
 
 class _ManziniAppState extends State<ManziniApp> {
   final family = Family();
-  bool showSplash = true;
 
   @override
   void initState() {
     super.initState();
     unawaited(family.initialize());
-    Future<void>.delayed(const Duration(milliseconds: 1100), () {
-      if (mounted) setState(() => showSplash = false);
-    });
   }
 
   @override
@@ -76,10 +73,10 @@ class _ManziniAppState extends State<ManziniApp> {
       home: ListenableBuilder(
         listenable: family,
         builder: (context, _) {
-          final duration = motion(context, 280);
+          final duration = motion(context, 140);
           return AnimatedSwitcher(
             duration: duration,
-            child: showSplash || !family.ready
+            child: !family.ready
                 ? const Stage(key: ValueKey('splash'), child: Splash())
                 : family.me == null
                 ? Stage(
@@ -131,27 +128,18 @@ class Glass extends StatelessWidget {
   final EdgeInsetsGeometry padding;
 
   @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(25);
-    return ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            border: Border.all(color: edge),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0x393e3157), Color(0x211f2640), Color(0x332c2541)],
-            ),
-          ),
-          child: Padding(padding: padding, child: child),
-        ),
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: Border.all(color: edge),
+      borderRadius: BorderRadius.circular(24),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xff251d36), Color(0xff1a1829)],
       ),
-    );
-  }
+    ),
+    child: Padding(padding: padding, child: child),
+  );
 }
 
 class Brand extends StatelessWidget {
@@ -191,32 +179,64 @@ class Brand extends StatelessWidget {
   );
 }
 
-class Splash extends StatelessWidget {
+class Splash extends StatefulWidget {
   const Splash({super.key});
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.82, end: 1),
-      curve: Curves.easeOutBack,
-      duration: motion(context, 760),
-      builder: (context, scale, child) =>
-          Transform.scale(scale: scale, child: child),
-      child: const Column(
+  State<Splash> createState() => _SplashState();
+}
+
+class _SplashState extends State<Splash> with SingleTickerProviderStateMixin {
+  late final AnimationController animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1450),
+  )..repeat();
+
+  @override
+  void dispose() {
+    animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const familyArt = Image(
+      image: AssetImage(splashAsset),
+      height: 205,
+      width: 205,
+      fit: BoxFit.contain,
+      semanticLabel: 'Cartoon family waving hello',
+    );
+    return Center(
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Brand(large: true),
-          SizedBox(height: 23),
-          Text(
+          if (MediaQuery.disableAnimationsOf(context))
+            familyArt
+          else
+            AnimatedBuilder(
+              animation: animation,
+              child: familyArt,
+              builder: (context, child) {
+                final turn = animation.value * math.pi * 2;
+                return Transform.translate(
+                  offset: Offset(0, -5 * math.sin(turn)),
+                  child: Transform.rotate(
+                    angle: .025 * math.sin(turn + .5),
+                    child: child,
+                  ),
+                );
+              },
+            ),
+          const SizedBox(height: 10),
+          const Text(
             'Manzini Family',
-            style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
           ),
-          SizedBox(height: 7),
-          Text('Always close.', style: TextStyle(color: muted, fontSize: 16)),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 class Entry extends StatefulWidget {
@@ -228,11 +248,10 @@ class Entry extends StatefulWidget {
 }
 
 class _EntryState extends State<Entry> {
-  final email = TextEditingController();
+  final name = TextEditingController();
   final password = TextEditingController();
-  final code = TextEditingController();
-  bool joining = false;
   bool busy = false;
+  bool reveal = false;
   String? error;
 
   Future<void> submit() async {
@@ -242,17 +261,9 @@ class _EntryState extends State<Entry> {
       error = null;
     });
     try {
-      await widget.family.signIn(
-        email.text,
-        password.text,
-        code: joining ? code.text : null,
-      );
+      await widget.family.signIn(name.text, password.text);
     } on ApiFailure catch (failure) {
       if (mounted) setState(() => error = failure.message);
-    } catch (_) {
-      if (mounted) {
-        setState(() => error = 'Could not save your sign-in. Try again.');
-      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -260,9 +271,8 @@ class _EntryState extends State<Entry> {
 
   @override
   void dispose() {
-    email.dispose();
+    name.dispose();
     password.dispose();
-    code.dispose();
     super.dispose();
   }
 
@@ -271,80 +281,66 @@ class _EntryState extends State<Entry> {
     child: SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540),
+        constraints: const BoxConstraints(maxWidth: 440),
         child: Glass(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(25),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Brand(),
-              const SizedBox(height: 22),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(17),
-                child: AspectRatio(
-                  aspectRatio: 2,
-                  child: Image.asset(
-                    heroAsset,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.centerRight,
-                  ),
-                ),
+              const SizedBox(height: 18),
+              const Image(
+                image: AssetImage(splashAsset),
+                height: 105,
+                excludeFromSemantics: true,
               ),
-              const SizedBox(height: 20),
-              Text(
-                joining ? 'Join the family' : 'Welcome to the family',
-                style: const TextStyle(
-                  fontSize: 29,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.8,
-                ),
+              const SizedBox(height: 10),
+              const Text(
+                'Welcome back',
+                style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 7),
-              Text(
-                widget.family.configured
-                    ? 'Your private space to stay close.'
-                    : 'Explore the family space with sample messages and members.',
-                style: const TextStyle(color: muted),
-              ),
               if (widget.family.configured) ...[
+                const Text(
+                  'Sign in to your family space.',
+                  style: TextStyle(color: muted),
+                ),
                 const SizedBox(height: 20),
                 AutofillGroup(
                   child: Column(
                     children: [
                       TextField(
-                        controller: email,
-                        enabled: !busy,
-                        autofillHints: const [AutofillHints.email],
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(labelText: 'Email'),
+                        controller: name,
+                        readOnly: busy,
+                        autofillHints: const [AutofillHints.username],
+                        textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.next,
+                        autocorrect: false,
+                        decoration: const InputDecoration(labelText: 'Name'),
                       ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: password,
-                        enabled: !busy,
-                        obscureText: true,
-                        autofillHints: [
-                          joining
-                              ? AutofillHints.newPassword
-                              : AutofillHints.password,
-                        ],
-                        onSubmitted: joining ? null : (_) => submit(),
-                        decoration: const InputDecoration(
+                        readOnly: busy,
+                        obscureText: !reveal,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        autofillHints: const [AutofillHints.password],
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => submit(),
+                        decoration: InputDecoration(
                           labelText: 'Password',
-                        ),
-                      ),
-                      if (joining) ...[
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: code,
-                          enabled: !busy,
-                          autocorrect: false,
-                          onSubmitted: (_) => submit(),
-                          decoration: const InputDecoration(
-                            labelText: 'Invitation code',
+                          suffixIcon: IconButton(
+                            tooltip: reveal ? 'Hide password' : 'Show password',
+                            onPressed: () => setState(() => reveal = !reveal),
+                            icon: Icon(
+                              reveal
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                            ),
                           ),
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
@@ -357,38 +353,17 @@ class _EntryState extends State<Entry> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 15),
+                const SizedBox(height: 16),
                 FilledButton(
                   onPressed: busy ? null : submit,
-                  child: Text(
-                    busy
-                        ? 'Please wait…'
-                        : joining
-                        ? 'Join family'
-                        : 'Sign in',
-                  ),
+                  child: Text(busy ? 'Signing in…' : 'Sign in'),
                 ),
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => setState(() {
-                          joining = !joining;
-                          error = null;
-                        }),
-                  child: Text(
-                    joining
-                        ? 'I already have an account'
-                        : 'I have an invitation',
-                  ),
-                ),
-              ] else ...[
-                const SizedBox(height: 18),
+              ] else
                 FilledButton.icon(
                   onPressed: widget.family.enterDemo,
                   icon: const Icon(Icons.arrow_forward_rounded),
                   label: const Text('Explore demo'),
                 ),
-              ],
             ],
           ),
         ),
@@ -398,7 +373,7 @@ class _EntryState extends State<Entry> {
 }
 
 enum Destination {
-  home('Home', Icons.home_outlined, Icons.home_rounded),
+  gallery('Gallery', Icons.photo_library_outlined, Icons.photo_library_rounded),
   chat('Chat', Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded),
   family('Family', Icons.people_outline_rounded, Icons.people_rounded);
 
@@ -417,12 +392,33 @@ class FamilySpace extends StatefulWidget {
 }
 
 class _FamilySpaceState extends State<FamilySpace> {
-  Destination selected = Destination.home;
+  Destination selected = Destination.gallery;
   final draft = TextEditingController();
   bool sending = false;
   bool signingOut = false;
+  bool changingPhoto = false;
 
-  void go(Destination destination) => setState(() => selected = destination);
+  void go(Destination destination) {
+    if (destination == selected) return;
+    if (destination == Destination.chat) widget.family.openChat();
+    setState(() => selected = destination);
+  }
+
+  Future<void> changeProfilePhoto() async {
+    if (changingPhoto) return;
+    setState(() => changingPhoto = true);
+    try {
+      await pickFamilyPhoto(widget.family, avatar: true);
+    } on ApiFailure catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => changingPhoto = false);
+    }
+  }
 
   Future<void> send() async {
     final original = draft.text;
@@ -511,14 +507,34 @@ class _FamilySpaceState extends State<FamilySpace> {
                       PopupMenuButton<String>(
                         enabled: !signingOut,
                         tooltip: 'Account',
-                        onSelected: (_) => unawaited(signOut()),
+                        onSelected: (action) {
+                          if (action == 'photo') {
+                            unawaited(changeProfilePhoto());
+                          } else {
+                            unawaited(signOut());
+                          }
+                        },
                         itemBuilder: (_) => [
+                          if (!family.demo)
+                            PopupMenuItem(
+                              value: 'photo',
+                              enabled: !changingPhoto,
+                              child: Text(
+                                changingPhoto
+                                    ? 'Uploading photo…'
+                                    : 'Change profile photo',
+                              ),
+                            ),
                           PopupMenuItem(
                             value: 'exit',
                             child: Text(family.demo ? 'Exit demo' : 'Sign out'),
                           ),
                         ],
-                        child: Avatar(member: me, size: 42),
+                        child: Avatar(
+                          member: me,
+                          size: 42,
+                          url: family.imageUrl(me.avatarPath),
+                        ),
                       ),
                     ],
                   ),
@@ -566,7 +582,7 @@ class _FamilySpaceState extends State<FamilySpace> {
                         ],
                         Expanded(
                           child: AnimatedSwitcher(
-                            duration: motion(context, 220),
+                            duration: motion(context, 120),
                             layoutBuilder: (current, previous) => Stack(
                               fit: StackFit.expand,
                               children: [
@@ -576,10 +592,9 @@ class _FamilySpaceState extends State<FamilySpace> {
                               ],
                             ),
                             child: switch (selected) {
-                              Destination.home => HomeView(
-                                key: const ValueKey('home'),
+                              Destination.gallery => GalleryView(
+                                key: const ValueKey('gallery'),
                                 family: family,
-                                go: go,
                               ),
                               Destination.chat => ChatView(
                                 key: const ValueKey('chat'),
@@ -635,9 +650,10 @@ class _FamilySpaceState extends State<FamilySpace> {
 }
 
 class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.member, this.size = 46});
+  const Avatar({super.key, required this.member, this.size = 46, this.url});
   final Member member;
   final double size;
+  final String? url;
 
   @override
   Widget build(BuildContext context) {
@@ -652,226 +668,22 @@ class Avatar extends StatelessWidget {
       radius: size / 2,
       backgroundColor: colors[(member.id - 1) % colors.length],
       foregroundColor: ink,
-      child: Text(
-        initials,
-        style: TextStyle(fontSize: size * .35, fontWeight: FontWeight.w800),
-      ),
+      child: url == null
+          ? Text(
+              initials,
+              style: TextStyle(
+                fontSize: size * .35,
+                fontWeight: FontWeight.w800,
+              ),
+            )
+          : ClipOval(
+              child: SizedBox.square(
+                dimension: size,
+                child: NetworkPhoto(url: url),
+              ),
+            ),
     );
   }
-}
-
-class FamilyHero extends StatelessWidget {
-  const FamilyHero({super.key, required this.onChat});
-  final VoidCallback onChat;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final compact = constraints.maxWidth < 580;
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xff58436f)),
-            borderRadius: BorderRadius.circular(28),
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 1.065, end: 1),
-                  duration: motion(context, 1200),
-                  curve: Curves.easeOutCubic,
-                  builder: (context, scale, child) =>
-                      Transform.scale(scale: scale, child: child),
-                  child: Image.asset(
-                    heroAsset,
-                    fit: BoxFit.cover,
-                    alignment: compact
-                        ? Alignment.centerRight
-                        : const Alignment(1, -.55),
-                    semanticLabel:
-                        'Cartoon family laughing together on a purple sofa',
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: compact
-                          ? Alignment.bottomCenter
-                          : Alignment.centerLeft,
-                      end: compact
-                          ? Alignment.topCenter
-                          : Alignment.centerRight,
-                      stops: compact
-                          ? const [0, .42, .85]
-                          : const [0, .30, .72],
-                      colors: const [
-                        Color(0xff20142f),
-                        Color(0xe8211634),
-                        Color(0x0020142f),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(22, compact ? 172 : 66, 22, 23),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'MANZINI FAMILY',
-                      style: TextStyle(
-                        color: mint,
-                        fontSize: 11,
-                        letterSpacing: 2.4,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Together\nfeels like home.',
-                      style: TextStyle(
-                        fontSize: compact ? 34 : 54,
-                        height: 1.02,
-                        letterSpacing: -1.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 17),
-                    FilledButton.icon(
-                      onPressed: onChat,
-                      icon: const Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        size: 17,
-                      ),
-                      label: const Text('Open family chat'),
-                    ),
-                    if (!compact) const SizedBox(height: 42),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
-}
-
-class HomeView extends StatelessWidget {
-  const HomeView({super.key, required this.family, required this.go});
-  final Family family;
-  final ValueChanged<Destination> go;
-
-  @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.only(bottom: 14),
-    children: [
-      Text(
-        'Hey, ${family.me?.name.split(' ').first ?? 'family'}',
-        style: const TextStyle(
-          fontSize: 34,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -1,
-        ),
-      ),
-      const Text(
-        'Welcome to your family space.',
-        style: TextStyle(color: muted, fontSize: 15),
-      ),
-      const SizedBox(height: 19),
-      FamilyHero(onChat: () => go(Destination.chat)),
-      const SizedBox(height: 18),
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final chat = Glass(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Latest in chat',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
-                if (family.messages.isEmpty)
-                  const Text(
-                    'Start the conversation with a hello.',
-                    style: TextStyle(color: muted),
-                  )
-                else ...[
-                  Text(
-                    family.messages.last.author,
-                    style: const TextStyle(
-                      color: lavender,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    family.messages.last.body,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-                const SizedBox(height: 9),
-                TextButton(
-                  onPressed: () => go(Destination.chat),
-                  child: const Text('View conversation'),
-                ),
-              ],
-            ),
-          );
-          final circle = Glass(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Your family',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 11),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final member in family.members.take(5))
-                      Tooltip(
-                        message: member.name,
-                        child: Avatar(member: member, size: 36),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 9),
-                TextButton(
-                  onPressed: () => go(Destination.family),
-                  child: const Text('View family members'),
-                ),
-              ],
-            ),
-          );
-          if (constraints.maxWidth < 570) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [chat, const SizedBox(height: 12), circle],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: chat),
-              const SizedBox(width: 16),
-              Expanded(child: circle),
-            ],
-          );
-        },
-      ),
-    ],
-  );
 }
 
 class DirectoryView extends StatelessWidget {
@@ -895,7 +707,7 @@ class DirectoryView extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
             icon: const Icon(Icons.person_add_alt_1_rounded),
-            label: const Text('Invite family member'),
+            label: const Text('Add family member'),
             onPressed: () => showDialog<void>(
               context: context,
               builder: (_) => InviteDialog(family: family),
@@ -909,7 +721,10 @@ class DirectoryView extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
           child: ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Avatar(member: member),
+            leading: Avatar(
+              member: member,
+              url: family.imageUrl(member.avatarPath),
+            ),
             title: Text(
               member.name,
               style: const TextStyle(fontWeight: FontWeight.w700),
@@ -931,132 +746,277 @@ class ChatView extends StatelessWidget {
     required this.sending,
     required this.send,
   });
+
   final Family family;
   final TextEditingController draft;
   final bool sending;
   final VoidCallback send;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Text(
-        'Family chat',
-        style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800),
+  Widget build(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final membersById = {
+      for (final member in family.members) member.id: member,
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xff171421),
+        border: Border.all(color: edge),
+        borderRadius: BorderRadius.circular(23),
       ),
-      Text(
-        '${family.members.length} family members',
-        style: const TextStyle(color: muted),
-      ),
-      if (family.syncError case final error?)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            error,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ),
-      const SizedBox(height: 12),
-      Expanded(
-        child: Glass(
-          padding: const EdgeInsets.all(10),
-          child: family.messages.isEmpty
-              ? const Center(
-                  child: Text('Say hello to start the family conversation.'),
-                )
-              : ListView.builder(
-                  reverse: true,
-                  padding: const EdgeInsets.all(7),
-                  itemCount: family.messages.length,
-                  itemBuilder: (context, index) {
-                    final message =
-                        family.messages[family.messages.length - 1 - index];
-                    return MessageBubble(
-                      key: ValueKey(message.id),
-                      message: message,
-                      mine: family.me?.id == message.memberId,
-                    );
-                  },
-                ),
-        ),
-      ),
-      const SizedBox(height: 10),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
         children: [
-          Expanded(
-            child: TextField(
-              controller: draft,
-              minLines: 1,
-              maxLines: 3,
-              maxLength: 2000,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Message the family',
-                counterText: '',
-              ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              15,
+              keyboardOpen ? 7 : 14,
+              15,
+              keyboardOpen ? 7 : 14,
+            ),
+            child: Row(
+              children: [
+                const CircleAvatar(
+                  backgroundColor: Color(0xff3f3157),
+                  foregroundColor: lavender,
+                  child: Icon(Icons.forum_outlined, size: 21),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Family chat',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        '${family.members.length} family members',
+                        style: const TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 9),
-          ValueListenableBuilder(
-            valueListenable: draft,
-            builder: (context, value, _) => IconButton.filled(
-              tooltip: 'Send message',
-              onPressed: sending || value.text.trim().isEmpty ? null : send,
-              icon: sending
-                  ? const SizedBox.square(
-                      dimension: 19,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.send_rounded),
+          const Divider(height: 1, color: edge),
+          if (family.syncError case final error?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          Expanded(
+            child: family.messages.isEmpty
+                ? Center(
+                    child: family.chatLoading
+                        ? const SizedBox.square(
+                            dimension: 23,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text(
+                            'Say hello to start the conversation.',
+                            style: TextStyle(color: muted),
+                          ),
+                  )
+                : ListView.builder(
+                    key: const PageStorageKey('family-chat-history'),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    reverse: true,
+                    padding: const EdgeInsets.fromLTRB(12, 14, 12, 9),
+                    itemCount: family.messages.length,
+                    itemBuilder: (context, index) {
+                      final i = family.messages.length - index - 1;
+                      final message = family.messages[i];
+                      final previous = i == 0 ? null : family.messages[i - 1];
+                      final newDate =
+                          previous == null ||
+                          !DateUtils.isSameDay(
+                            previous.sentAt.toLocal(),
+                            message.sentAt.toLocal(),
+                          );
+                      final groupStart =
+                          newDate ||
+                          previous.memberId != message.memberId ||
+                          message.sentAt.difference(previous.sentAt) >
+                              const Duration(minutes: 4);
+                      final author = membersById[message.memberId];
+                      return Column(
+                        key: ValueKey(message.id),
+                        children: [
+                          if (newDate)
+                            DateDivider(date: message.sentAt.toLocal()),
+                          MessageBubble(
+                            message: message,
+                            mine: message.memberId == family.me?.id,
+                            author: author,
+                            avatarUrl: family.imageUrl(author?.avatarPath),
+                            groupStart: groupStart,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          const Divider(height: 1, color: edge),
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: draft,
+                    minLines: 1,
+                    maxLines: 3,
+                    maxLength: 2000,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => send(),
+                    decoration: const InputDecoration(
+                      labelText: 'Message the family',
+                      counterText: '',
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ValueListenableBuilder(
+                  valueListenable: draft,
+                  builder: (context, value, _) => IconButton.filled(
+                    tooltip: 'Send message',
+                    onPressed: sending || value.text.trim().isEmpty
+                        ? null
+                        : send,
+                    icon: sending
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
-    ],
+    );
+  }
+}
+
+class DateDivider extends StatelessWidget {
+  const DateDivider({super.key, required this.date});
+  final DateTime date;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 9),
+    child: Row(
+      children: [
+        const Expanded(child: Divider(color: edge)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          child: Text(
+            DateUtils.isSameDay(date, DateTime.now())
+                ? 'Today'
+                : MaterialLocalizations.of(context).formatMediumDate(date),
+            style: const TextStyle(
+              color: muted,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const Expanded(child: Divider(color: edge)),
+      ],
+    ),
   );
 }
 
 class MessageBubble extends StatelessWidget {
-  const MessageBubble({super.key, required this.message, required this.mine});
+  const MessageBubble({
+    super.key,
+    required this.message,
+    required this.mine,
+    required this.author,
+    required this.avatarUrl,
+    required this.groupStart,
+  });
   final Message message;
   final bool mine;
+  final Member? author;
+  final String? avatarUrl;
+  final bool groupStart;
 
   @override
   Widget build(BuildContext context) {
-    final sentAt = message.sentAt.toLocal();
-    final material = MaterialLocalizations.of(context);
-    final time = material.formatTimeOfDay(TimeOfDay.fromDateTime(sentAt));
-    final stamp = DateUtils.isSameDay(sentAt, DateTime.now())
-        ? time
-        : '${material.formatShortDate(sentAt)} · $time';
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 460),
-        margin: const EdgeInsets.only(bottom: 9),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-        decoration: BoxDecoration(
-          color: mine ? const Color(0xff463260) : const Color(0xff2a2338),
-          borderRadius: BorderRadius.circular(15),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              mine ? 'You' : message.author,
-              style: const TextStyle(
-                color: lavender,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
+    final time = MaterialLocalizations.of(
+      context,
+    ).formatTimeOfDay(TimeOfDay.fromDateTime(message.sentAt.toLocal()));
+    return Padding(
+      padding: EdgeInsets.only(top: groupStart ? 8 : 3, bottom: 2),
+      child: Row(
+        mainAxisAlignment: mine
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!mine) ...[
+            SizedBox.square(
+              dimension: 31,
+              child: groupStart && author != null
+                  ? Avatar(member: author!, size: 31, url: avatarUrl)
+                  : null,
+            ),
+            const SizedBox(width: 7),
+          ],
+          Flexible(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 480),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
+              decoration: BoxDecoration(
+                color: mine ? const Color(0xff413358) : const Color(0xff272338),
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(!mine && groupStart ? 4 : 14),
+                  topRight: Radius.circular(mine && groupStart ? 4 : 14),
+                  bottomLeft: const Radius.circular(14),
+                  bottomRight: const Radius.circular(14),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!mine && groupStart) ...[
+                    Text(
+                      message.author,
+                      style: const TextStyle(
+                        color: lavender,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                  ],
+                  Text(message.body, style: const TextStyle(height: 1.35)),
+                  const SizedBox(height: 4),
+                  Text(
+                    time,
+                    style: const TextStyle(color: muted, fontSize: 11),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 3),
-            Text(message.body),
-            const SizedBox(height: 4),
-            Text(stamp, style: const TextStyle(color: muted, fontSize: 11)),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
