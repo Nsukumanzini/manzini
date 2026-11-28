@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="utf-8">
+  <meta name="description" content="The private Manzini family space.">
+  <meta name="theme-color" content="#100e1a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Manzini Family</title>
+  <style>
+    body { margin: 0; background: #100e1a; color: #f6eeff; font: 700 24px system-ui, sans-serif; }
+    #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; }
+  </style>
+</head>
+<body>
+  <div id="loading" role="status"><img src="icons/Icon-192.png" width="95" height="95" alt="">Manzini Family</div>
+  <script>
+    window.addEventListener('flutter-first-frame', () => document.getElementById('loading')?.remove(), {once:true});
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
