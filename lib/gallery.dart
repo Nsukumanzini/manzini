@@ -87,16 +87,15 @@ class _GalleryViewState extends State<GalleryView> {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      if (!family.demo)
-                        FilledButton.icon(
-                          onPressed: uploading ? null : upload,
-                          icon: Icon(
-                            uploading
-                                ? Icons.hourglass_top
-                                : Icons.add_photo_alternate_outlined,
-                          ),
-                          label: Text(uploading ? 'Uploading…' : 'Add photo'),
+                      FilledButton.icon(
+                        onPressed: uploading ? null : upload,
+                        icon: Icon(
+                          uploading
+                              ? Icons.hourglass_top
+                              : Icons.add_photo_alternate_outlined,
                         ),
+                        label: Text(uploading ? 'Uploading…' : 'Add photo'),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 15),
@@ -156,11 +155,7 @@ class _GalleryViewState extends State<GalleryView> {
                               size: 30,
                             ),
                             const SizedBox(height: 10),
-                            Text(
-                              family.demo
-                                  ? 'Family uploads appear here.'
-                                  : 'Add your first family photo.',
-                            ),
+                            const Text('Add your first family photo.'),
                           ],
                         ),
                 ),

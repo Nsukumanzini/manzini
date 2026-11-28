@@ -262,6 +262,7 @@ class _EntryState extends State<Entry> {
   final password = TextEditingController();
   bool busy = false;
   bool reveal = false;
+  bool signUp = false;
   String? error;
 
   Future<void> submit() async {
@@ -271,12 +272,26 @@ class _EntryState extends State<Entry> {
       error = null;
     });
     try {
-      await widget.family.signIn(name.text, password.text);
+      await widget.family.authenticate(
+        name.text,
+        password.text,
+        signUp: signUp,
+      );
     } on ApiFailure catch (failure) {
       if (mounted) setState(() => error = failure.message);
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  void switchScreen() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      signUp = !signUp;
+      reveal = false;
+      error = null;
+      password.clear();
+    });
   }
 
   @override
@@ -305,15 +320,20 @@ class _EntryState extends State<Entry> {
                 excludeFromSemantics: true,
               ),
               const SizedBox(height: 10),
-              const Text(
-                'Welcome back',
-                style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800),
+              Text(
+                signUp ? 'Create your family account' : 'Welcome back',
+                style: const TextStyle(
+                  fontSize: 29,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 7),
               if (widget.family.configured) ...[
-                const Text(
-                  'Sign in to your family space.',
-                  style: TextStyle(color: muted),
+                Text(
+                  signUp
+                      ? 'Enter the name and password your family organizer shared with you.'
+                      : 'Log in to your family space.',
+                  style: const TextStyle(color: muted),
                 ),
                 const SizedBox(height: 20),
                 AutofillGroup(
@@ -366,13 +386,25 @@ class _EntryState extends State<Entry> {
                 const SizedBox(height: 16),
                 FilledButton(
                   onPressed: busy ? null : submit,
-                  child: Text(busy ? 'Signing in…' : 'Sign in'),
+                  child: Text(
+                    signUp
+                        ? (busy ? 'Creating account…' : 'Sign up')
+                        : (busy ? 'Logging in…' : 'Log in'),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: busy ? null : switchScreen,
+                  child: Text(
+                    signUp
+                        ? 'Already registered? Log in'
+                        : 'New to the family space? Sign up',
+                  ),
                 ),
               ] else
-                FilledButton.icon(
-                  onPressed: widget.family.enterDemo,
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  label: const Text('Explore demo'),
+                const Text(
+                  'Connect the family backend to continue.',
+                  style: TextStyle(color: muted),
                 ),
             ],
           ),
@@ -503,17 +535,6 @@ class _FamilySpaceState extends State<FamilySpace> {
                           ),
                         ),
                       ),
-                      if (family.demo)
-                        const Padding(
-                          padding: EdgeInsets.only(right: 10),
-                          child: Text(
-                            'Demo',
-                            style: TextStyle(
-                              color: mint,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
                       PopupMenuButton<String>(
                         enabled: !signingOut,
                         tooltip: 'Account',
@@ -525,19 +546,18 @@ class _FamilySpaceState extends State<FamilySpace> {
                           }
                         },
                         itemBuilder: (_) => [
-                          if (!family.demo)
-                            PopupMenuItem(
-                              value: 'photo',
-                              enabled: !changingPhoto,
-                              child: Text(
-                                changingPhoto
-                                    ? 'Uploading photo…'
-                                    : 'Change profile photo',
-                              ),
-                            ),
                           PopupMenuItem(
+                            value: 'photo',
+                            enabled: !changingPhoto,
+                            child: Text(
+                              changingPhoto
+                                  ? 'Uploading photo…'
+                                  : 'Change profile photo',
+                            ),
+                          ),
+                          const PopupMenuItem(
                             value: 'exit',
-                            child: Text(family.demo ? 'Exit demo' : 'Sign out'),
+                            child: Text('Log out'),
                           ),
                         ],
                         child: Avatar(

@@ -6,20 +6,19 @@ serves the web app.
 
 ## Use the family space
 
-- Sign in with your family display name and password. The name is
+- Choose **Log in** with your family display name and password. The name is
   case-insensitive. Existing members use their current password.
 - **Gallery** opens first. Choose **Add photo** to share a picture.
 - Open the account menu and choose **Change profile photo** to update your avatar.
 - **Chat** loads the latest 100 messages when you first open it.
 - To add someone, an organizer opens **Family → Add family member**, enters a
   unique name, and shares the generated password privately. The family
-  member has seven days to use it for their first sign-in. They use the same
-  name and password on later visits.
+  member has seven days to choose **Sign up** and create their account with
+  those details. They choose **Log in** on later visits.
 
 ## Run locally
 
-Use Flutter 3.50.1 and run `flutter pub get`. Without backend configuration,
-`flutter run -d chrome` opens demo mode with sample members and messages.
+Use Flutter 3.50.1 and run `flutter pub get`.
 
 For the connected app, use the Supabase project URL and its **publishable**
 key. Dart defines are included in the client build. Keep service-role keys
@@ -49,7 +48,7 @@ values ('organizer@example.com', 'Organizer', decode('SHA256_HEX', 'hex'),
         true, now() + interval '7 days');
 ```
 
-The organizer enters the chosen name and password at sign-in. For Vercel,
+The organizer uses **Sign up** with their chosen name and password. For Vercel,
 set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `FAMILY_WEB_URL`.
 The build script produces `build/web`.
 

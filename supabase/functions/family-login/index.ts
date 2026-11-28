@@ -18,7 +18,6 @@ Deno.serve(async (request) => {
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   if (!url || !adminKey || !anonKey) return json(503, { error: "Sign-in is temporarily unavailable." });
 
-  const invalid = () => json(401, { error: "That name or password does not match." });
   let input;
   try {
     const raw = await request.text();
@@ -27,6 +26,16 @@ Deno.serve(async (request) => {
   } catch {
     return json(400, { error: "Enter your name and password." });
   }
+  const intent = input?.intent;
+  if (intent != null && intent !== "log_in" && intent !== "sign_up") {
+    return json(400, { error: "Choose Log in or Sign up." });
+  }
+  const signingUp = intent === "sign_up";
+  const invalid = () => json(401, {
+    error: signingUp
+      ? "That signup name or password could not be used. If you already signed up, choose Log in."
+      : "That name or password does not match.",
+  });
   const name = typeof input?.name === "string" ? input.name.trim() : "";
   const password = typeof input?.password === "string" ? input.password : "";
   if (!name || name.length > 120 || !password || new TextEncoder().encode(password).length > 72) {
@@ -46,7 +55,9 @@ Deno.serve(async (request) => {
       login_name: name, login_password: password,
     });
     if (!target.ok) return json(503, { error: "Sign-in is temporarily unavailable." });
-    const [account] = await target.json();
+    const [match] = await target.json();
+    // Requests from previous releases did not include an intent.
+    const account = match && (intent == null || match.pending === signingUp) ? match : undefined;
     // Use the password endpoint even when the name is unknown to keep error
     // handling uniform and let Supabase enforce its authentication rate limit.
     const email = account?.email ?? "unknown-account@manzini-family.example.com";

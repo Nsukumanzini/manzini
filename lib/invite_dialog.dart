@@ -43,7 +43,8 @@ class _InviteDialogState extends State<InviteDialog> {
     try {
       await Clipboard.setData(
         ClipboardData(
-          text: '$destination\nName: ${name.text.trim()}\nPassword: $code',
+          text:
+              '$destination Choose Sign up.\nName: ${name.text.trim()}\nPassword: $code',
         ),
       );
       if (mounted) setState(() => copied = true);
@@ -67,7 +68,7 @@ class _InviteDialogState extends State<InviteDialog> {
     final password = code;
     return AlertDialog(
       title: Text(
-        password == null ? 'Add a family member' : 'Sign-in details ready',
+        password == null ? 'Add a family member' : 'Signup details ready',
       ),
       scrollable: true,
       content: Column(
@@ -93,7 +94,7 @@ class _InviteDialogState extends State<InviteDialog> {
             ),
           ] else ...[
             Text(
-              'Share this password privately with ${name.text.trim()}. They have seven days to sign in for the first time.',
+              'Share this password privately with ${name.text.trim()}. They have seven days to sign up.',
             ),
             const SizedBox(height: 12),
             SelectableText(
@@ -118,13 +119,13 @@ class _InviteDialogState extends State<InviteDialog> {
         if (password == null)
           FilledButton(
             onPressed: busy ? null : issue,
-            child: Text(busy ? 'Creating…' : 'Create sign-in'),
+            child: Text(busy ? 'Creating…' : 'Create invitation'),
           )
         else
           FilledButton.icon(
             onPressed: copy,
             icon: const Icon(Icons.copy_rounded),
-            label: Text(copied ? 'Copied' : 'Copy sign-in details'),
+            label: Text(copied ? 'Copied' : 'Copy invitation'),
           ),
       ],
     );

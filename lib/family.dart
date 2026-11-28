@@ -78,13 +78,6 @@ class Family extends ChangeNotifier {
   );
   static const _messageFields =
       'id, member_id, body, sent_at, family_members!inner(name)';
-  static const _demoMembers = [
-    Member(1, 'Nandi'),
-    Member(2, 'Sibusiso'),
-    Member(3, 'Amahle'),
-    Member(4, 'Lwazi'),
-  ];
-
   static const _memberFields = 'id, user_id, name, can_invite, avatar_path';
   static const _photoFields =
       'id, object_path, created_at, family_members!inner(name)';
@@ -98,7 +91,6 @@ class Family extends ChangeNotifier {
   bool _refreshing = false;
   bool _refreshAgain = false;
   bool _disposed = false;
-  bool demo = false;
   bool ready = false;
   String? syncError;
   Member? me;
@@ -147,7 +139,11 @@ class Family extends ChangeNotifier {
     }
   }
 
-  Future<void> signIn(String name, String password) async {
+  Future<void> authenticate(
+    String name,
+    String password, {
+    required bool signUp,
+  }) async {
     final client = _client;
     if (client == null) {
       throw const ApiFailure(
@@ -161,7 +157,11 @@ class Family extends ChangeNotifier {
       final response = await client.functions
           .invoke(
             'family-login',
-            body: {'name': name.trim(), 'password': password},
+            body: {
+              'name': name.trim(),
+              'password': password,
+              'intent': signUp ? 'sign_up' : 'log_in',
+            },
           )
           .timeout(const Duration(seconds: 20));
       await client.auth.recoverSession(jsonEncode(response.data));
@@ -228,42 +228,10 @@ class Family extends ChangeNotifier {
     unawaited(refresh());
   }
 
-  void enterDemo() {
-    demo = true;
-    me = _demoMembers.first;
-    members = _demoMembers;
-    final now = DateTime.now();
-    messages = [
-      Message(
-        1,
-        2,
-        'Sibusiso',
-        'Who’s coming over on Sunday? 🍲',
-        now.subtract(const Duration(hours: 3)),
-      ),
-      Message(
-        2,
-        3,
-        'Amahle',
-        'I’m in! I’ll bring something sweet 💜',
-        now.subtract(const Duration(hours: 2)),
-      ),
-      Message(
-        3,
-        4,
-        'Lwazi',
-        'Can we make it a game night too? 🎲',
-        now.subtract(const Duration(minutes: 36)),
-      ),
-    ];
-    syncError = null;
-    _notify();
-  }
-
   Future<void> _loadRoster() async {
     final client = _client;
     final userId = client?.auth.currentUser?.id;
-    if (_disposed || userId == null || demo || _rosterLoading) return;
+    if (_disposed || userId == null || _rosterLoading) return;
     _rosterLoading = true;
     try {
       final rows = await client!
@@ -300,7 +268,7 @@ class Family extends ChangeNotifier {
   Future<void> refresh() async {
     final client = _client;
     final userId = client?.auth.currentUser?.id;
-    if (_disposed || userId == null || demo) return;
+    if (_disposed || userId == null) return;
     if (_refreshing) {
       _refreshAgain = true;
       return;
@@ -345,7 +313,7 @@ class Family extends ChangeNotifier {
   Future<void> loadPhotos({bool older = false}) async {
     final client = _client;
     final userId = client?.auth.currentUser?.id;
-    if (_disposed || demo || userId == null || galleryLoading) return;
+    if (_disposed || userId == null || galleryLoading) return;
     if (older && (!morePhotos || photos.isEmpty)) return;
     galleryLoading = true;
     if (photos.isEmpty || older) _notify();
@@ -504,22 +472,14 @@ class Family extends ChangeNotifier {
     final author = me;
     if (author == null) return;
     try {
-      final message = demo
-          ? Message(
-              messages.isEmpty ? 1 : messages.last.id + 1,
-              author.id,
-              author.name,
-              body,
-              DateTime.now(),
-            )
-          : Message.fromJson(
-              await _client!
-                  .from('family_messages')
-                  .insert({'member_id': author.id, 'body': body})
-                  .select(_messageFields)
-                  .single()
-                  .timeout(const Duration(seconds: 12)),
-            );
+      final message = Message.fromJson(
+        await _client!
+            .from('family_messages')
+            .insert({'member_id': author.id, 'body': body})
+            .select(_messageFields)
+            .single()
+            .timeout(const Duration(seconds: 12)),
+      );
       if (me?.id != author.id) return;
       _sendVersion++;
       _mergeMessages([message]);
@@ -548,7 +508,7 @@ class Family extends ChangeNotifier {
 
   Future<void> signOut() async {
     try {
-      if (!demo) await _client?.auth.signOut(scope: SignOutScope.local);
+      await _client?.auth.signOut(scope: SignOutScope.local);
       _clear();
     } catch (_) {
       throw const ApiFailure('Could not sign out. Try again.');
@@ -571,7 +531,6 @@ class Family extends ChangeNotifier {
     galleryError = null;
     _imageLinks.clear();
     syncError = null;
-    demo = false;
     _notify();
   }
 
