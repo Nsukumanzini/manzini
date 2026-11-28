@@ -10,6 +10,7 @@ import 'family.dart';
 import 'gallery.dart';
 import 'invite_page.dart';
 import 'palette.dart';
+import 'preview_family.dart';
 import 'text_entry.dart';
 
 void main() {
@@ -27,7 +28,7 @@ class ManziniApp extends StatefulWidget {
 }
 
 class _ManziniAppState extends State<ManziniApp> {
-  final family = Family();
+  final family = PreviewFamily();
 
   @override
   void initState() {
@@ -44,7 +45,7 @@ class _ManziniAppState extends State<ManziniApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Manzini Family',
+      title: 'Manzini Preview',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -177,7 +178,7 @@ class Brand extends StatelessWidget {
       if (!large) ...[
         const SizedBox(width: 12),
         const Text(
-          'Manzini Family',
+          'Manzini Preview',
           style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
         ),
       ],
@@ -246,7 +247,7 @@ class _SplashState extends State<Splash> with SingleTickerProviderStateMixin {
             ),
           const SizedBox(height: 10),
           const Text(
-            'Manzini Family',
+            'Manzini Preview',
             style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
           ),
         ],
@@ -346,7 +347,7 @@ class _EntryState extends State<Entry> {
                   Text(
                     signUp
                         ? 'Enter the name and password your family organizer shared with you.'
-                        : 'Log in to your family space.',
+                        : 'Log in to try the app with sample data.',
                     style: const TextStyle(color: muted),
                   ),
                   const SizedBox(height: 20),

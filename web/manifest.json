@@ -1,11 +1,11 @@
 {
-    "name": "Manzini Family",
-    "short_name": "Manzini Family",
+    "name": "Manzini Preview",
+    "short_name": "Manzini Preview",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FAF7FE",
     "theme_color": "#FAF7FE",
-    "description": "A private space for the Manzini family.",
+    "description": "A temporary preview with sample data.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

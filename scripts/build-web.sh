@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${SUPABASE_URL:?Set the Supabase project URL}"
-: "${SUPABASE_PUBLISHABLE_KEY:?Set the Supabase publishable key}"
+if [[ "${VERCEL_ENV:-development}" == production ]]; then
+  echo "This test preview must not be built as a production deployment."
+  exit 1
+fi
 
 if command -v flutter >/dev/null; then
   flutter_bin=flutter
@@ -15,7 +17,4 @@ fi
 
 export FLUTTER_SUPPRESS_ANALYTICS=true
 "$flutter_bin" pub get --enforce-lockfile
-"$flutter_bin" build web --no-pub --no-web-resources-cdn \
-  --dart-define="SUPABASE_URL=$SUPABASE_URL" \
-  --dart-define="SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY" \
-  --dart-define="FAMILY_WEB_URL=${FAMILY_WEB_URL:-}"
+"$flutter_bin" build web --no-pub --no-web-resources-cdn
