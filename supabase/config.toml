@@ -1,0 +1,4 @@
+project_id = "manzini-family"
+
+[functions.family-join]
+verify_jwt = false

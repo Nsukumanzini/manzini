@@ -1,61 +1,62 @@
 # Manzini Family
 
-A Flutter app for a single, invite-only family. It includes a home dashboard,
-group chat, a family directory, original cartoon artwork, and animated splash
-and screen transitions. The layout adapts to web, iPhone, and Android.
+A private Flutter app with a shared family chat, member directory, and
+single-use invitations. Supabase handles sign-in, saved messages, member
+permissions, and real-time updates. Vercel serves the web app.
 
-## Try the demo
+## Invite your family
 
-Install Flutter 3.50.1 or newer, then run:
+1. Open the family website with the organizer account.
+2. Go to **Family → Invite family member**. Enter their name and email.
+3. Choose **Copy invitation** and send it privately to that family member.
+4. They open the website, choose **I have an invitation**, and enter the
+   invited email, code, and a password. They can use **Sign in** on their
+   other devices.
 
-```sh
-flutter pub get
-flutter run -d chrome
-```
+Codes expire after seven days, work once, and are replaced when the organizer
+issues a new code for the same address. The app shows the latest 100 messages.
+New messages arrive through Supabase Realtime, with periodic syncing as a fallback.
 
-Choose **Explore demo**. Demo messages use fictional names and reset when you exit.
+## Run locally
 
-## Run a private family space
+Use Flutter 3.50.1 and run `flutter pub get`. Without backend configuration,
+`flutter run -d chrome` opens demo mode with sample data.
 
-The Python 3.10+ API uses SQLite and needs no external packages. Run the
-following commands from the repository root:
-
-```sh
-export MANZINI_DATABASE="$PWD/family.sqlite3"
-python3 server/app.py invite "Family member name" member@example.com
-flutter build web --no-web-resources-cdn --dart-define=MANZINI_API_URL=same-origin
-python3 server/app.py serve --port 8000 --web-root build/web
-```
-
-Open http://127.0.0.1:8000. Choose **I have an invitation** and enter the
-invited email, the printed code, and a password. Each code expires after
-seven days and can be used once. Run the invite command for each family
-member and share their code privately. If a code expires before it is used,
-rerun the same command to issue a new one.
-
-The chat displays the latest 100 messages and checks for new messages every
-four seconds while the app is open. SQLite retains messages across server
-restarts. Point `MANZINI_DATABASE` at persistent storage and back it up.
-
-## Build for phones
-
-Put the API behind an HTTPS reverse proxy with request size and rate limits
-on sign-in and invitation endpoints before exposing it to the internet. Keep
-the SQLite file and backups outside the public web root. Serve the web app and
-API from the same origin, or pass the exact separate web origin using
-`serve --allow-origin https://family.example.com`.
-
-Use the public HTTPS address of your API in each mobile build:
+For the connected app, use the Supabase project URL and its **publishable**
+key. Dart defines are included in the client build. Keep the Supabase
+service role key in the Supabase Edge Functions runtime.
 
 ```sh
-flutter build appbundle --dart-define=MANZINI_API_URL=https://family.example.com
-flutter build ipa --dart-define=MANZINI_API_URL=https://family.example.com
+flutter run -d chrome \
+  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
+  --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY \
+  --dart-define=FAMILY_WEB_URL=https://manzini-family.vercel.app
 ```
 
-Android requires the Android SDK and release signing. iPhone builds require
-macOS, Xcode, and Apple signing. Mobile toolchain setup is documented by
-[Flutter](https://docs.flutter.dev/get-started/install).
+## Deploy or rebuild
 
-This repository contains the application and API. Production hosting, signing,
-and distribution are configured separately. Chat access is restricted to
-invited members. The server can read stored messages.
+The GitHub repository contains the Supabase migration, the `family-join`
+Edge Function, and the Vercel build configuration. To recreate the backend in
+a separate Supabase project, link the project with the Supabase CLI, run
+`supabase db push`, and deploy `family-join` with `supabase functions deploy
+family-join`. The function accepts a one-time invitation and creates a
+Supabase Auth account. Supabase validates membership on each data request.
+
+To bootstrap a new organizer, generate a 48-character random hexadecimal code
+locally, compute its SHA-256 hash, and run the following in the Supabase SQL
+editor. Keep the code private and put only the hash in SQL.
+
+```sql
+insert into family_private.invites(email, name, code_hash, can_invite, expires_at)
+values ('organizer@example.com', 'Organizer', decode('SHA256_HEX', 'hex'),
+        true, now() + interval '7 days');
+```
+
+The organizer joins at the website using that email and code.
+For Vercel builds, set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and
+`FAMILY_WEB_URL` in the project environment. The build script produces
+`build/web`.
+
+Android and iPhone builds use the same Dart defines. Use
+`flutter build appbundle` for Android and `flutter build ipa` on macOS with
+Xcode for iPhone. Native store distribution requires platform signing.

@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import 'family.dart';
+import 'invite_dialog.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,7 +34,7 @@ class _ManziniAppState extends State<ManziniApp> {
   @override
   void initState() {
     super.initState();
-    unawaited(family.initialize().catchError((Object _) {}));
+    unawaited(family.initialize());
     Future<void>.delayed(const Duration(milliseconds: 1100), () {
       if (mounted) setState(() => showSplash = false);
     });
@@ -888,6 +889,20 @@ class DirectoryView extends StatelessWidget {
         '${family.members.length} family members',
         style: const TextStyle(color: muted),
       ),
+      if (family.me?.canInvite == true) ...[
+        const SizedBox(height: 14),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            icon: const Icon(Icons.person_add_alt_1_rounded),
+            label: const Text('Invite family member'),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => InviteDialog(family: family),
+            ),
+          ),
+        ),
+      ],
       const SizedBox(height: 18),
       for (final member in family.members) ...[
         Glass(
