@@ -4,18 +4,20 @@
   <base href="$FLUTTER_BASE_HREF">
   <meta charset="utf-8">
   <meta name="description" content="The private Manzini family space.">
-  <meta name="theme-color" content="#100e1a">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#faf7fe">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/assets/splash-family.webp">
   <title>Manzini Family</title>
   <style>
-    body { margin: 0; background: #100e1a; color: #f6eeff; font: 700 24px system-ui, sans-serif; }
+    body { margin: 0; background: #faf7fe; color: #261d35; font: 700 24px system-ui, sans-serif; }
     #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
-      background: radial-gradient(ellipse at 50% 42%, #251939 0%, #100e1a 55%); }
+      background: radial-gradient(ellipse at 50% 42%, #eee5fb 0%, #faf7fe 55%); }
+    [data-family-input]::placeholder { color: #665a73; opacity: 1; }
     #loading img { object-fit: contain; animation: welcome 1.45s ease-in-out infinite; }
     @keyframes welcome { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-6px) rotate(-1.5deg); } }
     @media (prefers-reduced-motion: reduce) { #loading img { animation: none; } }

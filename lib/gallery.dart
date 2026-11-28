@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'family.dart';
+import 'palette.dart';
 
 Future<void> pickFamilyPhoto(Family family, {required bool avatar}) async {
   try {
@@ -138,8 +139,8 @@ class _GalleryViewState extends State<GalleryView> {
                   padding: const EdgeInsets.all(29),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: const Color(0xff1c1828),
-                    border: Border.all(color: const Color(0xff393048)),
+                    color: paper,
+                    border: Border.all(color: edge),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: family.galleryLoading
@@ -151,7 +152,7 @@ class _GalleryViewState extends State<GalleryView> {
                           children: [
                             const Icon(
                               Icons.photo_library_outlined,
-                              color: Color(0xffc9b4ff),
+                              color: accent,
                               size: 30,
                             ),
                             const SizedBox(height: 10),
@@ -236,6 +237,7 @@ class GalleryBanner extends StatelessWidget {
                   child: Text(
                     'Our family\nin pictures',
                     style: TextStyle(
+                      color: Colors.white,
                       fontSize: compact ? 28 : 40,
                       height: 1.05,
                       fontWeight: FontWeight.w800,
@@ -264,7 +266,7 @@ class PhotoCard extends StatelessWidget {
       context,
     ).formatShortDate(photo.createdAt.toLocal());
     return Material(
-      color: const Color(0xff211b30),
+      color: lavenderTint,
       borderRadius: BorderRadius.circular(17),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -328,6 +330,7 @@ class PhotoCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
+                      color: Colors.white,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -356,8 +359,6 @@ class NetworkPhoto extends StatelessWidget {
       errorBuilder: (context, _, _) =>
           const Center(child: Icon(Icons.broken_image_outlined)),
     ),
-    null => const Center(
-      child: Icon(Icons.image_outlined, color: Color(0xffb7aacc)),
-    ),
+    null => const Center(child: Icon(Icons.image_outlined, color: muted)),
   };
 }

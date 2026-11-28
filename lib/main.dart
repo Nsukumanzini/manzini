@@ -4,21 +4,19 @@ import 'dart:math' as math;
 // The SDK Material library keeps this app compatible across Flutter 3.x.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'family.dart';
 import 'gallery.dart';
-import 'invite_dialog.dart';
+import 'invite_page.dart';
+import 'palette.dart';
+import 'text_entry.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const ManziniApp());
 }
 
-const ink = Color(0xff100e1a);
-const lavender = Color(0xffc9b4ff);
-const muted = Color(0xffb8afc8);
-const mint = Color(0xffa9ead4);
-const edge = Color(0xff383049);
 const splashAsset = 'assets/splash-family.webp';
 
 class ManziniApp extends StatefulWidget {
@@ -50,26 +48,31 @@ class _ManziniAppState extends State<ManziniApp> {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: ink,
+        brightness: Brightness.light,
+        scaffoldBackgroundColor: canvas,
         colorScheme:
             ColorScheme.fromSeed(
-              seedColor: lavender,
-              brightness: Brightness.dark,
+              seedColor: accent,
+              brightness: Brightness.light,
             ).copyWith(
-              primary: lavender,
-              onPrimary: const Color(0xff211635),
-              surface: ink,
+              primary: accent,
+              onPrimary: paper,
+              surface: paper,
+              onSurface: ink,
+              outlineVariant: edge,
             ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: const Color(0xff201a2d),
+          fillColor: const Color(0xfff6f1fc),
+          labelStyle: const TextStyle(color: muted),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(15),
-            borderSide: BorderSide.none,
+            borderSide: const BorderSide(color: edge),
           ),
         ),
       ),
+      builder: (context, child) =>
+          appKeyboardViewport(child ?? const SizedBox.shrink()),
       home: ListenableBuilder(
         listenable: family,
         builder: (context, _) {
@@ -104,16 +107,19 @@ class Stage extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0.65, -0.85),
-          radius: 1.3,
-          colors: [Color(0xff261939), ink, Color(0xff0d111a)],
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    value: SystemUiOverlayStyle.dark,
+    child: Scaffold(
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0.65, -0.85),
+            radius: 1.3,
+            colors: [Color(0xffeee5fb), canvas, Color(0xfff1f8f5)],
+          ),
         ),
+        child: SafeArea(child: SizedBox.expand(child: child)),
       ),
-      child: SafeArea(child: SizedBox.expand(child: child)),
     ),
   );
 }
@@ -135,7 +141,7 @@ class Glass extends StatelessWidget {
       gradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xff251d36), Color(0xff1a1829)],
+        colors: [paper, Color(0xfffbf7ff)],
       ),
     ),
     child: Padding(padding: padding, child: child),
@@ -285,7 +291,7 @@ class _EntryState extends State<Entry> {
   }
 
   void switchScreen() {
-    FocusScope.of(context).unfocus();
+    dismissAppKeyboard(context);
     setState(() {
       signUp = !signUp;
       reveal = false;
@@ -302,116 +308,128 @@ class _EntryState extends State<Entry> {
   }
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Glass(
-          padding: const EdgeInsets.all(25),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Brand(),
-              const SizedBox(height: 18),
-              const Image(
-                image: AssetImage(splashAsset),
-                height: 105,
-                excludeFromSemantics: true,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                signUp ? 'Create your family account' : 'Welcome back',
-                style: const TextStyle(
-                  fontSize: 29,
-                  fontWeight: FontWeight.w800,
+  Widget build(BuildContext context) {
+    final compact =
+        MediaQuery.viewInsetsOf(context).bottom > 0 ||
+        MediaQuery.sizeOf(context).height < 525;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Glass(
+            padding: EdgeInsets.all(compact ? 18 : 25),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Brand(),
+                SizedBox(height: compact ? 12 : 18),
+                SizedBox(
+                  height: compact ? 0 : 105,
+                  child: compact
+                      ? null
+                      : const Image(
+                          image: AssetImage(splashAsset),
+                          excludeFromSemantics: true,
+                        ),
                 ),
-              ),
-              const SizedBox(height: 7),
-              if (widget.family.configured) ...[
+                SizedBox(height: compact ? 0 : 10),
                 Text(
-                  signUp
-                      ? 'Enter the name and password your family organizer shared with you.'
-                      : 'Log in to your family space.',
-                  style: const TextStyle(color: muted),
+                  signUp ? 'Create your family account' : 'Welcome back',
+                  style: const TextStyle(
+                    fontSize: 29,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-                const SizedBox(height: 20),
-                AutofillGroup(
-                  child: Column(
-                    children: [
-                      TextField(
-                        controller: name,
-                        readOnly: busy,
-                        autofillHints: const [AutofillHints.username],
-                        textCapitalization: TextCapitalization.words,
-                        textInputAction: TextInputAction.next,
-                        autocorrect: false,
-                        decoration: const InputDecoration(labelText: 'Name'),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: password,
-                        readOnly: busy,
-                        obscureText: !reveal,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        autofillHints: const [AutofillHints.password],
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => submit(),
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          suffixIcon: IconButton(
-                            tooltip: reveal ? 'Hide password' : 'Show password',
-                            onPressed: () => setState(() => reveal = !reveal),
-                            icon: Icon(
-                              reveal
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
+                const SizedBox(height: 7),
+                if (widget.family.configured) ...[
+                  Text(
+                    signUp
+                        ? 'Enter the name and password your family organizer shared with you.'
+                        : 'Log in to your family space.',
+                    style: const TextStyle(color: muted),
+                  ),
+                  const SizedBox(height: 20),
+                  AutofillGroup(
+                    child: Column(
+                      children: [
+                        AppTextField(
+                          controller: name,
+                          readOnly: busy,
+                          autofillHints: const [AutofillHints.username],
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          autocorrect: false,
+                          decoration: const InputDecoration(labelText: 'Name'),
+                        ),
+                        const SizedBox(height: 10),
+                        AppTextField(
+                          controller: password,
+                          readOnly: busy,
+                          obscureText: !reveal,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          autofillHints: const [AutofillHints.password],
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => submit(),
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            suffixIcon: IconButton(
+                              tooltip: reveal
+                                  ? 'Hide password'
+                                  : 'Show password',
+                              onPressed: () => setState(() => reveal = !reveal),
+                              icon: Icon(
+                                reveal
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                if ((error ?? widget.family.syncError) case final message?) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    message,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                      ],
                     ),
                   ),
-                ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: busy ? null : submit,
-                  child: Text(
-                    signUp
-                        ? (busy ? 'Creating account…' : 'Sign up')
-                        : (busy ? 'Logging in…' : 'Log in'),
+                  if ((error ?? widget.family.syncError)
+                      case final message?) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      message,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: busy ? null : submit,
+                    child: Text(
+                      signUp
+                          ? (busy ? 'Creating account…' : 'Sign up')
+                          : (busy ? 'Logging in…' : 'Log in'),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                TextButton(
-                  onPressed: busy ? null : switchScreen,
-                  child: Text(
-                    signUp
-                        ? 'Already registered? Log in'
-                        : 'New to the family space? Sign up',
+                  const SizedBox(height: 6),
+                  TextButton(
+                    onPressed: busy ? null : switchScreen,
+                    child: Text(
+                      signUp
+                          ? 'Already registered? Log in'
+                          : 'New to the family space? Sign up',
+                    ),
                   ),
-                ),
-              ] else
-                const Text(
-                  'Connect the family backend to continue.',
-                  style: TextStyle(color: muted),
-                ),
-            ],
+                ] else
+                  const Text(
+                    'Connect the family backend to continue.',
+                    style: TextStyle(color: muted),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 enum Destination {
@@ -442,6 +460,7 @@ class _FamilySpaceState extends State<FamilySpace> {
 
   void go(Destination destination) {
     if (destination == selected) return;
+    dismissAppKeyboard(context);
     if (destination == Destination.chat) widget.family.openChat();
     setState(() => selected = destination);
   }
@@ -598,9 +617,7 @@ class _FamilySpaceState extends State<FamilySpace> {
                                         ),
                                         title: Text(destination.label),
                                         selected: selected == destination,
-                                        selectedTileColor: const Color(
-                                          0xff35294c,
-                                        ),
+                                        selectedTileColor: lavenderTint,
                                         onTap: () => go(destination),
                                       ),
                                   ],
@@ -651,7 +668,7 @@ class _FamilySpaceState extends State<FamilySpace> {
                       child: NavigationBar(
                         height: 66,
                         backgroundColor: Colors.transparent,
-                        indicatorColor: const Color(0xff44335f),
+                        indicatorColor: lavenderTint,
                         selectedIndex: selected.index,
                         onDestinationSelected: (index) =>
                             go(Destination.values[index]),
@@ -661,7 +678,7 @@ class _FamilySpaceState extends State<FamilySpace> {
                               icon: Icon(destination.icon),
                               selectedIcon: Icon(
                                 destination.selectedIcon,
-                                color: lavender,
+                                color: accent,
                               ),
                               label: destination.label,
                             ),
@@ -687,7 +704,7 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const colors = [lavender, mint, Color(0xfff5bfbb), Color(0xfff4d68f)];
+    const colors = [lavenderTint, mint, Color(0xfffce3df), Color(0xfffbefcf)];
     final initials = member.name
         .trim()
         .split(RegExp(r'\s+'))
@@ -738,9 +755,8 @@ class DirectoryView extends StatelessWidget {
           child: FilledButton.icon(
             icon: const Icon(Icons.person_add_alt_1_rounded),
             label: const Text('Add family member'),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => InviteDialog(family: family),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => InvitePage(family: family)),
             ),
           ),
         ),
@@ -790,7 +806,7 @@ class ChatView extends StatelessWidget {
     };
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xff171421),
+        color: paper,
         border: Border.all(color: edge),
         borderRadius: BorderRadius.circular(23),
       ),
@@ -806,8 +822,8 @@ class ChatView extends StatelessWidget {
             child: Row(
               children: [
                 const CircleAvatar(
-                  backgroundColor: Color(0xff3f3157),
-                  foregroundColor: lavender,
+                  backgroundColor: lavenderTint,
+                  foregroundColor: accent,
                   child: Icon(Icons.forum_outlined, size: 21),
                 ),
                 const SizedBox(width: 11),
@@ -901,7 +917,7 @@ class ChatView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: TextField(
+                  child: AppTextField(
                     controller: draft,
                     minLines: 1,
                     maxLines: 3,
@@ -1016,7 +1032,7 @@ class MessageBubble extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 480),
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
               decoration: BoxDecoration(
-                color: mine ? const Color(0xff413358) : const Color(0xff272338),
+                color: mine ? lavenderTint : const Color(0xfff4f1f7),
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(!mine && groupStart ? 4 : 14),
                   topRight: Radius.circular(mine && groupStart ? 4 : 14),
@@ -1031,7 +1047,7 @@ class MessageBubble extends StatelessWidget {
                     Text(
                       message.author,
                       style: const TextStyle(
-                        color: lavender,
+                        color: accent,
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
