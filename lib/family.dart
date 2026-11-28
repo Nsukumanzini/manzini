@@ -114,7 +114,10 @@ class Family extends ChangeNotifier {
   Future<void> initialize() async {
     try {
       if (configured) {
-        await Supabase.initialize(url: _url, publishableKey: _publishableKey);
+        await Supabase.initialize(
+          url: _url,
+          publishableKey: _publishableKey,
+        ).timeout(const Duration(seconds: 8));
         if (_disposed) return;
         final client = _client = Supabase.instance.client;
         _authChanges = client.auth.onAuthStateChange.listen(
