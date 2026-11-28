@@ -974,7 +974,9 @@ class MessageBubble extends StatelessWidget {
             SizedBox.square(
               dimension: 31,
               child: groupStart && author != null
-                  ? Avatar(member: author!, size: 31, url: avatarUrl)
+                  ? ExcludeSemantics(
+                      child: Avatar(member: author!, size: 31, url: avatarUrl),
+                    )
                   : null,
             ),
             const SizedBox(width: 7),
