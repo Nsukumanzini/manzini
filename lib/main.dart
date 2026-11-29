@@ -840,6 +840,9 @@ class _FamilySpaceState extends State<FamilySpace> {
                           member: me,
                           size: 38,
                           url: family.imageUrl(me.avatarPath),
+                          offlineKey: me.avatarPath == null
+                              ? null
+                              : family.offlineImageKey(me.avatarPath!),
                         ),
                       ),
                     ],
@@ -1141,10 +1144,17 @@ class _FamilySpaceState extends State<FamilySpace> {
 }
 
 class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.member, this.size = 46, this.url});
+  const Avatar({
+    super.key,
+    required this.member,
+    this.size = 46,
+    this.url,
+    this.offlineKey,
+  });
   final Member member;
   final double size;
   final String? url;
+  final String? offlineKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1159,7 +1169,7 @@ class Avatar extends StatelessWidget {
       radius: size / 2,
       backgroundColor: colors[(member.id - 1) % colors.length],
       foregroundColor: ink,
-      child: url == null
+      child: url == null && offlineKey == null
           ? Text(
               initials,
               style: TextStyle(
@@ -1170,7 +1180,7 @@ class Avatar extends StatelessWidget {
           : ClipOval(
               child: SizedBox.square(
                 dimension: size,
-                child: NetworkPhoto(url: url),
+                child: NetworkPhoto(url: url, offlineKey: offlineKey),
               ),
             ),
     );
@@ -1261,6 +1271,9 @@ class _DirectoryViewState extends State<DirectoryView> {
             leading: Avatar(
               member: member,
               url: family.imageUrl(member.avatarPath),
+              offlineKey: member.avatarPath == null
+                  ? null
+                  : family.offlineImageKey(member.avatarPath!),
             ),
             title: Text(
               member.name,
@@ -1340,6 +1353,9 @@ class ChatView extends StatelessWidget {
                   Avatar(
                     member: member,
                     url: family.imageUrl(member.avatarPath),
+                    offlineKey: member.avatarPath == null
+                        ? null
+                        : family.offlineImageKey(member.avatarPath!),
                   )
                 else
                   const _ChatEmblem(icon: Icons.groups_rounded),
@@ -1606,7 +1622,14 @@ class MessageBubble extends StatelessWidget {
               dimension: 31,
               child: groupStart && author != null
                   ? ExcludeSemantics(
-                      child: Avatar(member: author!, size: 31, url: avatarUrl),
+                      child: Avatar(
+                        member: author!,
+                        size: 31,
+                        url: avatarUrl,
+                        offlineKey: author?.avatarPath == null
+                            ? null
+                            : family.offlineImageKey(author!.avatarPath!),
+                      ),
                     )
                   : null,
             ),
@@ -1676,12 +1699,14 @@ class MessageBubble extends StatelessWidget {
                         ),
                       ),
                       if (mine)
-                        const Padding(
-                          padding: EdgeInsets.only(left: 4),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4),
                           child: Tooltip(
-                            message: 'Sent',
+                            message: message.pending
+                                ? 'Waiting to sync'
+                                : 'Sent',
                             child: Icon(
-                              Icons.check,
+                              message.pending ? Icons.sync : Icons.check,
                               size: 13,
                               color: Colors.white,
                             ),
@@ -1862,6 +1887,9 @@ class _FamilyAvatarStack extends StatelessWidget {
                     member: preview[i],
                     size: 28,
                     url: family.imageUrl(preview[i].avatarPath),
+                    offlineKey: preview[i].avatarPath == null
+                        ? null
+                        : family.offlineImageKey(preview[i].avatarPath!),
                   ),
                 ),
               ),

@@ -7,6 +7,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'offline_media.dart' as offline_media;
 
 import 'family.dart';
 import 'palette.dart';
@@ -487,6 +488,7 @@ class _MemorialCardState extends State<_MemorialCard> {
                   key: ValueKey(path),
                   child: NetworkPhoto(
                     url: family.imageUrl(path),
+                    offlineKey: family.offlineImageKey(path, memorial: true),
                     alignment: const Alignment(0, -0.38),
                   ),
                 ),
@@ -800,7 +802,10 @@ class _PhotoCollage extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            NetworkPhoto(url: family.imageUrl(paths[index])),
+            NetworkPhoto(
+              url: family.imageUrl(paths[index]),
+              offlineKey: family.offlineImageKey(paths[index]),
+            ),
             if (paths.length > 4 && index == 3)
               Material(
                 color: const Color(0x990b0911),
@@ -919,7 +924,10 @@ class _GalleryAllDialog extends StatelessWidget {
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: NetworkPhoto(url: family.imageUrl(item.path)),
+                          child: NetworkPhoto(
+                            url: family.imageUrl(item.path),
+                            offlineKey: family.offlineImageKey(item.path),
+                          ),
                         ),
                       );
                     },
@@ -1073,6 +1081,7 @@ class _GalleryPhotoViewerState extends State<GalleryPhotoViewer> {
               child: InteractiveViewer(
                 child: NetworkPhoto(
                   url: widget.family.imageUrl(paths[i]),
+                  offlineKey: widget.family.offlineImageKey(paths[i]),
                   fit: BoxFit.contain,
                 ),
               ),
@@ -1108,29 +1117,65 @@ class _GalleryPhotoViewerState extends State<GalleryPhotoViewer> {
   );
 }
 
-class NetworkPhoto extends StatelessWidget {
+class NetworkPhoto extends StatefulWidget {
   const NetworkPhoto({
     super.key,
     required this.url,
+    this.offlineKey,
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
   });
 
   final String? url;
+  final String? offlineKey;
   final BoxFit fit;
   final Alignment alignment;
 
   @override
-  Widget build(BuildContext context) => switch (url) {
-    final address? => Image.network(
-      address,
-      fit: fit,
-      alignment: alignment,
-      errorBuilder: (context, _, _) =>
-          const Center(child: Icon(Icons.broken_image_outlined)),
-    ),
-    null => const Center(child: Icon(Icons.image_outlined, color: muted)),
-  };
+  State<NetworkPhoto> createState() => _NetworkPhotoState();
+}
+
+class _NetworkPhotoState extends State<NetworkPhoto> {
+  Uint8List? bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _readLocal();
+  }
+
+  @override
+  void didUpdateWidget(covariant NetworkPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.offlineKey != widget.offlineKey) _readLocal();
+  }
+
+  Future<void> _readLocal() async {
+    final key = widget.offlineKey;
+    if (mounted) setState(() => bytes = null);
+    if (key == null) return;
+    final saved = await offline_media.readOfflineMedia(key);
+    if (mounted && saved != null) setState(() => bytes = saved);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final address = widget.url;
+    final local = bytes;
+    if (address != null) {
+      return Image.network(
+        address,
+        fit: widget.fit,
+        alignment: widget.alignment,
+        errorBuilder: (context, _, _) => local == null
+            ? const Center(child: Icon(Icons.broken_image_outlined))
+            : Image.memory(local, fit: widget.fit, alignment: widget.alignment),
+      );
+    }
+    return local == null
+        ? const Center(child: Icon(Icons.image_outlined, color: muted))
+        : Image.memory(local, fit: widget.fit, alignment: widget.alignment);
+  }
 }
 
 class PhotoCommentsPage extends StatefulWidget {
@@ -1259,6 +1304,9 @@ class _PhotoCommentsPageState extends State<PhotoCommentsPage> {
                               height: 190,
                               child: NetworkPhoto(
                                 url: address,
+                                offlineKey: widget.family.offlineImageKey(
+                                  widget.photo.path,
+                                ),
                                 fit: BoxFit.contain,
                               ),
                             ),

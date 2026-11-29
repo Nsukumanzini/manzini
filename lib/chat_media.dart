@@ -316,9 +316,15 @@ class _ChatMediaPageState extends State<_ChatMediaPage> {
   VideoPlayerController? video;
   AudioPlayer? audio;
   late final Future<String> url = load();
+  late final Future<Uint8List> localImage = widget.family.downloadAttachment(
+    widget.file,
+  );
 
   Future<String> load() async {
     final address = await widget.family.attachmentUrl(widget.file);
+    if (widget.file.kind == 'image') {
+      unawaited(localImage.catchError((_) => Uint8List(0)));
+    }
     if (!mounted) return address;
     if (widget.file.kind == 'video') {
       final player = VideoPlayerController.networkUrl(Uri.parse(address));
@@ -352,6 +358,18 @@ class _ChatMediaPageState extends State<_ChatMediaPage> {
         future: url,
         builder: (context, state) {
           if (state.hasError) {
+            if (widget.file.kind == 'image') {
+              return FutureBuilder<Uint8List>(
+                future: localImage,
+                builder: (context, saved) => saved.data == null
+                    ? const Text(
+                        'Could not preview this image. You can download it.',
+                      )
+                    : InteractiveViewer(
+                        child: Image.memory(saved.data!, fit: BoxFit.contain),
+                      ),
+              );
+            }
             return const Padding(
               padding: EdgeInsets.all(20),
               child: Text(
@@ -366,8 +384,12 @@ class _ChatMediaPageState extends State<_ChatMediaPage> {
               child: Image.network(
                 address,
                 fit: BoxFit.contain,
-                errorBuilder: (_, _, _) =>
-                    const Text('Could not preview this image.'),
+                errorBuilder: (_, _, _) => FutureBuilder<Uint8List>(
+                  future: localImage,
+                  builder: (context, saved) => saved.data == null
+                      ? const Text('Could not preview this image.')
+                      : Image.memory(saved.data!, fit: BoxFit.contain),
+                ),
               ),
             );
           }

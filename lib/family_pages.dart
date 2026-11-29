@@ -135,10 +135,19 @@ class _ProfilePageState extends State<ProfilePage> {
                 radius: 56,
                 backgroundColor: lavenderTint,
                 foregroundColor: accent,
-                backgroundImage: image == null ? null : NetworkImage(image),
-                child: image == null
+                child: member.avatarPath == null
                     ? const Icon(Icons.person_outline, size: 42)
-                    : null,
+                    : ClipOval(
+                        child: SizedBox.square(
+                          dimension: 112,
+                          child: NetworkPhoto(
+                            url: image,
+                            offlineKey: widget.family.offlineImageKey(
+                              member.avatarPath!,
+                            ),
+                          ),
+                        ),
+                      ),
               ),
             ),
             Center(

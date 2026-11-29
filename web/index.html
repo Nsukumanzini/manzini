@@ -13,6 +13,31 @@
   <link rel="manifest" href="manifest.json?v=lizzy">
   <link rel="preload" as="image" href="assets/assets/manzini-brand.webp">
   <title>Manzini Family</title>
+  <script>
+    window.ManziniOfflineMedia = (() => {
+      const dbPromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open('manzini-family-offline-v1', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('media');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const run = async (mode, action) => {
+        const db = await dbPromise;
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction('media', mode);
+          const request = action(tx.objectStore('media'));
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      };
+      return {
+        put: async (key, data) => { await run('readwrite', store => store.put(data, key)); return true; },
+        get: async key => (await run('readonly', store => store.get(key))) ?? null,
+        delete: async key => { await run('readwrite', store => store.delete(key)); return true; }
+      };
+    })();
+  </script>
   <script defer src="family-push.js"></script>
   <style>
     body { margin: 0; background: #faf7fe; color: #261d35; font: 700 24px system-ui, sans-serif; }

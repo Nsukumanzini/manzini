@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'offline_media.dart' as offline_media;
 
 import 'android_device_push.dart';
 import 'browser_push.dart';
@@ -62,6 +63,20 @@ class FamilyPhoto {
   final String author;
   final DateTime createdAt;
   final Set<int> reactions;
+
+  FamilyPhoto withReactions(Set<int> next) => FamilyPhoto.fromJson({
+    'id': id,
+    'object_path': path,
+    'member_id': memberId,
+    'caption': caption,
+    'extra_paths': extraPaths,
+    'comment_count': commentCount,
+    'created_at': createdAt.toIso8601String(),
+    'family_members': {'name': author},
+    'family_photo_reactions': [
+      for (final member in next) {'member_id': member},
+    ],
+  });
 }
 
 class PhotoComment {
@@ -78,6 +93,13 @@ class PhotoComment {
 }
 
 class ChatAttachment {
+  const ChatAttachment({
+    required this.path,
+    required this.name,
+    required this.kind,
+    required this.size,
+  });
+
   ChatAttachment.fromJson(Json row)
     : path = row['path'] as String,
       name = row['name'] as String,
@@ -123,6 +145,7 @@ class Message {
     this.body,
     this.sentAt, [
     this.attachment,
+    this.pending = false,
   ]);
 
   Message.fromJson(Json json)
@@ -143,6 +166,7 @@ class Message {
   final String body;
   final DateTime sentAt;
   final ChatAttachment? attachment;
+  final bool pending;
 }
 
 class ApiFailure implements Exception {
@@ -174,6 +198,9 @@ class Family extends ChangeNotifier {
   int _sendVersion = 0;
   bool _refreshing = false;
   bool _refreshAgain = false;
+  bool _offlineLibrarySyncing = false;
+  bool _offlineLibraryComplete = false;
+  String? _offlineLibraryOwner;
   bool _disposed = false;
   bool ready = false;
   bool offline = false;
@@ -412,6 +439,222 @@ class Family extends ChangeNotifier {
     }
   }
 
+  String offlineImageKey(String path, {bool memorial = false}) {
+    final user = _client?.auth.currentUser?.id ?? 'signed-out';
+    return '$user:${memorial ? 'family-memorial' : 'family-photos'}:$path';
+  }
+
+  Future<Uint8List?> readOfflineImage(String path, {bool memorial = false}) =>
+      offline_media.readOfflineMedia(offlineImageKey(path, memorial: memorial));
+
+  String _outboxKey() => _offlineKey('outbox');
+
+  Future<List<Json>> _readOutbox() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final value = preferences.getString(_outboxKey());
+      if (value == null) return [];
+      return (jsonDecode(value) as List)
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _queueChange(Json change) async {
+    final preferences = await SharedPreferences.getInstance();
+    final queue = await _readOutbox();
+    queue.add(change);
+    await preferences.setString(_outboxKey(), jsonEncode(queue));
+    offline = true;
+    syncError = 'Saved on this device. It will sync when you reconnect.';
+    _notify();
+  }
+
+  Future<void> _flushOutbox() async {
+    final userId = _client?.auth.currentUser?.id;
+    final member = me;
+    if (userId == null || member == null) return;
+    final preferences = await SharedPreferences.getInstance();
+    final queue = await _readOutbox();
+    if (queue.isEmpty) return;
+    final remaining = <Json>[];
+    for (final change in queue) {
+      try {
+        if (change['user_id'] != userId) continue;
+        switch (change['type']) {
+          case 'message':
+            await _client!
+                .from('family_messages')
+                .insert({
+                  'member_id': member.id,
+                  'body': change['body'],
+                  'recipient_id': change['recipient_id'],
+                  'client_id': change['client_id'],
+                })
+                .timeout(const Duration(seconds: 12));
+            break;
+          case 'message_attachment':
+            final mediaKey = change['media_key'] as String;
+            final bytes = await offline_media.readOfflineMedia(mediaKey);
+            if (bytes == null)
+              throw StateError('Queued attachment is missing.');
+            await _chatBucket
+                .uploadBinary(
+                  change['path'] as String,
+                  bytes,
+                  fileOptions: FileOptions(
+                    contentType: change['content_type'] as String,
+                    upsert: true,
+                  ),
+                )
+                .timeout(const Duration(seconds: 60));
+            await _client!
+                .from('family_messages')
+                .insert({
+                  'member_id': member.id,
+                  'body': change['body'],
+                  'recipient_id': change['recipient_id'],
+                  'client_id': change['client_id'],
+                  'attachment': {
+                    'path': change['path'],
+                    'name': change['name'],
+                    'kind': change['kind'],
+                    'size': change['size'],
+                  },
+                })
+                .timeout(const Duration(seconds: 12));
+            await offline_media.saveOfflineMedia(
+              _attachmentCacheKey(change['path'] as String),
+              bytes,
+            );
+            await offline_media.deleteOfflineMedia(mediaKey);
+            break;
+          case 'comment':
+            await _client!
+                .from('family_photo_comments')
+                .insert({
+                  'photo_id': change['photo_id'],
+                  'member_id': member.id,
+                  'body': change['body'],
+                  'client_id': change['client_id'],
+                })
+                .timeout(const Duration(seconds: 12));
+            break;
+          case 'event':
+            await _client!
+                .from('family_events')
+                .insert({
+                  'member_id': member.id,
+                  'event_day': change['event_day'],
+                  'title': change['title'],
+                  'client_id': change['client_id'],
+                })
+                .timeout(const Duration(seconds: 12));
+            break;
+          case 'event_delete':
+            await _client!
+                .from('family_events')
+                .delete()
+                .eq('id', change['event_id'])
+                .timeout(const Duration(seconds: 12));
+            break;
+          case 'reaction':
+            final table = _client!.from('family_photo_reactions');
+            if (change['liked'] == true) {
+              await table
+                  .upsert({
+                    'photo_id': change['photo_id'],
+                    'member_id': member.id,
+                  }, ignoreDuplicates: true)
+                  .timeout(const Duration(seconds: 12));
+            } else {
+              await table
+                  .delete()
+                  .eq('photo_id', change['photo_id'])
+                  .eq('member_id', member.id)
+                  .timeout(const Duration(seconds: 12));
+            }
+            break;
+          case 'post':
+            final paths = (change['paths'] as List).cast<String>();
+            final contentTypes = (change['content_types'] as List)
+                .cast<String>();
+            for (var i = 0; i < paths.length; i++) {
+              final bytes = await offline_media.readOfflineMedia(
+                '${change['media_key']}:$i',
+              );
+              if (bytes == null) throw StateError('Queued photo is missing.');
+              await _bucket
+                  .uploadBinary(
+                    paths[i],
+                    bytes,
+                    fileOptions: FileOptions(
+                      contentType: contentTypes[i],
+                      cacheControl: '900',
+                      upsert: true,
+                    ),
+                  )
+                  .timeout(const Duration(seconds: 60));
+            }
+            await _client!
+                .from('family_photos')
+                .insert({
+                  'member_id': member.id,
+                  'object_path': paths.first,
+                  'extra_paths': paths.skip(1).toList(),
+                  'caption': change['caption'],
+                  'client_id': change['client_id'],
+                })
+                .timeout(const Duration(seconds: 12));
+            for (var i = 0; i < paths.length; i++) {
+              await offline_media.deleteOfflineMedia(
+                '${change['media_key']}:$i',
+              );
+            }
+            break;
+          default:
+            continue;
+        }
+      } catch (error) {
+        // A duplicate client id means the previous attempt reached the server.
+        if (error is! PostgrestException || error.code != '23505') {
+          remaining.add(change);
+        }
+      }
+    }
+    if (me?.userId == userId) {
+      await preferences.setString(_outboxKey(), jsonEncode(remaining));
+      if (remaining.isEmpty) {
+        offline = false;
+        syncError = null;
+      } else {
+        offline = true;
+        syncError = 'Some saved changes are waiting to sync.';
+      }
+    }
+  }
+
+  String _newClientId() {
+    final hex = _newObjectId();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-4${hex.substring(13, 16)}-a${hex.substring(17, 20)}-${hex.substring(20, 32)}';
+  }
+
+  bool _canQueueOffline(Object error) {
+    if (error is PostgrestException) return false;
+    if (error is StorageException) {
+      final status = int.tryParse(error.statusCode ?? '');
+      return status == null ||
+          status == 0 ||
+          status == 408 ||
+          status == 429 ||
+          status >= 500;
+    }
+    return true;
+  }
+
   Future<List<Json>?> _readOffline(
     String collection, [
     String scope = '',
@@ -530,6 +773,87 @@ class Family extends ChangeNotifier {
     unawaited(_syncAndroidToken());
     unawaited(loadNotices());
     unawaited(loadActivity());
+    unawaited(_flushOutbox());
+    unawaited(_syncOfflineLibrary());
+  }
+
+  Future<void> _syncOfflineLibrary() async {
+    final client = _client;
+    final owner = client?.auth.currentUser?.id;
+    if (client == null ||
+        owner == null ||
+        _offlineLibrarySyncing ||
+        (_offlineLibraryComplete && _offlineLibraryOwner == owner)) {
+      return;
+    }
+    _offlineLibrarySyncing = true;
+    final saved = <Json>[];
+    int? before;
+    try {
+      while (client.auth.currentUser?.id == owner) {
+        var query = client.from('family_photos').select(_photoFields);
+        if (before != null) query = query.lt('id', before);
+        final rows = await query
+            .order('id', ascending: false)
+            .limit(100)
+            .timeout(const Duration(seconds: 20));
+        if (rows.isEmpty) break;
+        saved.addAll(rows.cast<Json>());
+        final page = rows.map(FamilyPhoto.fromJson).toList();
+        await _signImages(page.expand((photo) => photo.paths));
+        before = rows.last['id'] as int;
+        if (rows.length < 100) break;
+      }
+      int? messageBefore;
+      while (client.auth.currentUser?.id == owner) {
+        var query = client
+            .from('family_messages')
+            .select('id, attachment')
+            .not('attachment', 'is', null);
+        if (messageBefore != null) {
+          query = query.lt('id', messageBefore);
+        }
+        final rows = await query
+            .order('id', ascending: false)
+            .limit(100)
+            .timeout(const Duration(seconds: 20));
+        if (rows.isEmpty) break;
+        await _cacheOfflineAttachments(rows.cast<Json>());
+        messageBefore = rows.last['id'] as int;
+        if (rows.length < 100) break;
+      }
+      if (client.auth.currentUser?.id == owner) {
+        await _saveOffline('gallery_all', saved);
+        _offlineLibraryOwner = owner;
+        _offlineLibraryComplete = true;
+      }
+    } catch (_) {
+      // Keep the last complete local snapshot. The foreground sync retries.
+    } finally {
+      _offlineLibrarySyncing = false;
+    }
+  }
+
+  Future<void> _cacheOfflineAttachments(Iterable<Json> rows) async {
+    final owner = _client?.auth.currentUser?.id;
+    if (owner == null) return;
+    for (final row in rows) {
+      final attachment = row['attachment'];
+      if (attachment is! Map || attachment['kind'] != 'image') continue;
+      final path = attachment['path'] as String?;
+      if (path == null || _client?.auth.currentUser?.id != owner) continue;
+      final key = _attachmentCacheKey(path);
+      if (await offline_media.readOfflineMedia(key) != null) continue;
+      try {
+        final bytes = await _chatBucket
+            .download(path)
+            .timeout(const Duration(seconds: 45));
+        if (_client?.auth.currentUser?.id != owner) return;
+        await offline_media.saveOfflineMedia(key, bytes);
+      } catch (_) {
+        // Retry the media download on the next offline-library sync.
+      }
+    }
   }
 
   void _watch() {
@@ -547,8 +871,9 @@ class Family extends ChangeNotifier {
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'family_messages',
-          callback: (_) {
+          callback: (change) {
             if (_chatOpened) unawaited(refresh());
+            unawaited(_cacheOfflineAttachments([change.newRecord]));
             unawaited(loadActivity());
           },
         )
@@ -557,6 +882,7 @@ class Family extends ChangeNotifier {
           schema: 'public',
           table: 'family_photos',
           callback: (change) {
+            _offlineLibraryComplete = false;
             final removed = change.oldRecord['id'];
             if (change.eventType == PostgresChangeEvent.delete &&
                 removed is int) {
@@ -631,6 +957,8 @@ class Family extends ChangeNotifier {
         )
         .subscribe();
     _timer = Timer.periodic(const Duration(seconds: 18), (_) {
+      unawaited(_flushOutbox());
+      unawaited(_syncOfflineLibrary());
       unawaited(loadNotices());
       unawaited(_loadRoster());
       unawaited(loadPhotos());
@@ -881,22 +1209,48 @@ class Family extends ChangeNotifier {
   }
 
   Future<void> addEvent(DateTime day, String title) async {
-    await _client!
-        .from('family_events')
-        .insert({
-          'member_id': me!.id,
-          'event_day': calendarDate(day),
-          'title': title,
-        })
-        .timeout(const Duration(seconds: 8));
+    final member = me;
+    if (member == null) return;
+    final clientId = _newClientId();
+    try {
+      await _client!
+          .from('family_events')
+          .insert({
+            'member_id': member.id,
+            'event_day': calendarDate(day),
+            'title': title,
+            'client_id': clientId,
+          })
+          .timeout(const Duration(seconds: 8));
+    } on PostgrestException {
+      rethrow;
+    } catch (_) {
+      await _queueChange({
+        'type': 'event',
+        'user_id': member.userId,
+        'client_id': clientId,
+        'event_day': calendarDate(day),
+        'title': title,
+      });
+    }
   }
 
   Future<void> removeEvent(int id) async {
-    await _client!
-        .from('family_events')
-        .delete()
-        .eq('id', id)
-        .timeout(const Duration(seconds: 8));
+    try {
+      await _client!
+          .from('family_events')
+          .delete()
+          .eq('id', id)
+          .timeout(const Duration(seconds: 8));
+    } on PostgrestException {
+      rethrow;
+    } catch (_) {
+      await _queueChange({
+        'type': 'event_delete',
+        'user_id': me?.userId,
+        'event_id': id,
+      });
+    }
   }
 
   Future<FamilyPhoto?> photoById(int id) async {
@@ -938,23 +1292,38 @@ class Family extends ChangeNotifier {
   }
 
   Future<void> postPhotoComment(int photoId, String body) async {
+    final member = me;
+    if (member == null) return;
+    final clientId = _newClientId();
     try {
       await _client!
           .from('family_photo_comments')
-          .insert({'photo_id': photoId, 'member_id': me!.id, 'body': body})
+          .insert({
+            'photo_id': photoId,
+            'member_id': member.id,
+            'body': body,
+            'client_id': clientId,
+          })
           .timeout(const Duration(seconds: 8));
+    } on PostgrestException {
+      rethrow;
     } catch (_) {
-      throw const ApiFailure(
-        'Could not confirm the comment. Check the conversation before retrying.',
-      );
+      await _queueChange({
+        'type': 'comment',
+        'user_id': member.userId,
+        'client_id': clientId,
+        'photo_id': photoId,
+        'body': body,
+      });
     }
   }
 
   Future<void> reactToPhoto(FamilyPhoto photo) async {
     final member = me!.id;
+    final liked = !photo.reactions.contains(member);
     try {
       final table = _client!.from('family_photo_reactions');
-      if (photo.reactions.contains(member)) {
+      if (!liked) {
         await table
             .delete()
             .eq('photo_id', photo.id)
@@ -982,7 +1351,23 @@ class Family extends ChangeNotifier {
       ];
       _notify();
     } catch (_) {
-      throw const ApiFailure('Could not update your reaction. Try again.');
+      await _queueChange({
+        'type': 'reaction',
+        'user_id': me?.userId,
+        'photo_id': photo.id,
+        'liked': liked,
+      });
+      final next = {...photo.reactions};
+      if (liked) {
+        next.add(member);
+      } else {
+        next.remove(member);
+      }
+      photos = [
+        for (final current in photos)
+          current.id == photo.id ? photo.withReactions(next) : current,
+      ];
+      _notify();
     }
   }
 
@@ -1122,6 +1507,7 @@ class Family extends ChangeNotifier {
       }
       _chatLoaded = true;
       offline = false;
+      unawaited(_flushOutbox());
       unawaited(_saveOffline('messages', rows, chatStream));
       final snapshot = rows.reversed.map(Message.fromJson);
       if (sendVersion == _sendVersion) {
@@ -1133,8 +1519,35 @@ class Family extends ChangeNotifier {
     } catch (_) {
       if (client?.auth.currentUser?.id == userId) {
         final cached = await _readOffline('messages', chatStream);
-        if (cached != null) {
-          messages = cached.reversed.map(Message.fromJson).toList();
+        messages = cached?.reversed.map(Message.fromJson).toList() ?? [];
+        final pending = await _readOutbox();
+        for (final item in pending.where(
+          (row) =>
+              (row['type'] == 'message' ||
+                  row['type'] == 'message_attachment') &&
+              row['chat_stream'] == chatStream,
+        )) {
+          messages.add(
+            Message(
+              -item['client_id'].toString().hashCode.abs(),
+              me?.id ?? 0,
+              me?.name ?? 'You',
+              item['body'] as String,
+              DateTime.tryParse(item['created_at'] as String? ?? '') ??
+                  DateTime.now(),
+              item['type'] == 'message_attachment'
+                  ? ChatAttachment(
+                      path: item['path'] as String,
+                      name: item['name'] as String,
+                      kind: item['kind'] as String,
+                      size: item['size'] as int,
+                    )
+                  : null,
+              true,
+            ),
+          );
+        }
+        if (cached != null || messages.isNotEmpty) {
           _chatLoaded = true;
           offline = true;
           syncError = 'Offline. Showing saved messages.';
@@ -1197,7 +1610,8 @@ class Family extends ChangeNotifier {
       if (client?.auth.currentUser?.id == userId) {
         final cached = await _readOffline('gallery');
         if (cached != null) {
-          photos = cached.map(FamilyPhoto.fromJson).toList();
+          final fullCache = await _readOffline('gallery_all');
+          photos = (fullCache ?? cached).map(FamilyPhoto.fromJson).toList();
           morePhotos = false;
           offline = true;
           galleryError = null;
@@ -1234,7 +1648,7 @@ class Family extends ChangeNotifier {
           .timeout(const Duration(seconds: 10));
       if (client.auth.currentUser?.id != userId) return;
       final paths = rows.map((row) => row['object_path'] as String).toList();
-      await _signImages(paths, bucket: _memorialBucket);
+      await _signImages(paths, bucket: _memorialBucket, memorial: true);
       if (client.auth.currentUser?.id != userId ||
           revision != _memorialRevision) {
         return;
@@ -1365,6 +1779,7 @@ class Family extends ChangeNotifier {
   Future<void> _signImages(
     Iterable<String> paths, {
     StorageFileApi? bucket,
+    bool memorial = false,
   }) async {
     final userId = _client?.auth.currentUser?.id;
     if (userId == null) return;
@@ -1373,7 +1788,12 @@ class Family extends ChangeNotifier {
         .toSet()
         .where((path) => !(_imageLinks[path]?.expires.isAfter(now) ?? false))
         .toList();
-    if (missing.isEmpty) return;
+    if (missing.isEmpty) {
+      unawaited(
+        _cacheOfflineImages(paths, bucket ?? _bucket, memorial: memorial),
+      );
+      return;
+    }
     try {
       final results = await (bucket ?? _bucket)
           .createSignedUrlsResult(missing, 900)
@@ -1388,8 +1808,34 @@ class Family extends ChangeNotifier {
         }
       }
       _notify();
+      unawaited(
+        _cacheOfflineImages(missing, bucket ?? _bucket, memorial: memorial),
+      );
     } catch (_) {
       // The next sync retries image links independently of the gallery data.
+    }
+  }
+
+  Future<void> _cacheOfflineImages(
+    Iterable<String> paths,
+    StorageFileApi bucket, {
+    bool memorial = false,
+  }) async {
+    final owner = _client?.auth.currentUser?.id;
+    if (owner == null) return;
+    for (final path in paths.toSet()) {
+      if (_client?.auth.currentUser?.id != owner) return;
+      final key = offlineImageKey(path, memorial: memorial);
+      if (await offline_media.readOfflineMedia(key) != null) continue;
+      try {
+        final bytes = await bucket
+            .download(path)
+            .timeout(const Duration(seconds: 45));
+        if (_client?.auth.currentUser?.id != owner) return;
+        await offline_media.saveOfflineMedia(key, bytes);
+      } catch (_) {
+        // Download failures retry on the next online sync.
+      }
     }
   }
 
@@ -1423,16 +1869,20 @@ class Family extends ChangeNotifier {
       throw const ApiFailure('Choose up to 10 photos.');
     }
     final formats = images.map(_imageFormat).toList();
-    final paths = <String>[];
+    final clientId = _newClientId();
+    final pathId = clientId.replaceAll('-', '');
+    final paths = [
+      for (var i = 0; i < images.length; i++)
+        '${author.userId}/gallery/$pathId$i.${formats[i].$1}',
+    ];
     var submitted = false;
     try {
       for (var i = 0; i < images.length; i++) {
         if (me?.id != author.id) {
           throw const ApiFailure('Sign in to finish the post.');
         }
-        final (extension, contentType) = formats[i];
-        final path = '${author.userId}/gallery/${_newObjectId()}.$extension';
-        paths.add(path);
+        final (_, contentType) = formats[i];
+        final path = paths[i];
         await _bucket
             .uploadBinary(
               path,
@@ -1440,6 +1890,7 @@ class Family extends ChangeNotifier {
               fileOptions: FileOptions(
                 contentType: contentType,
                 cacheControl: '900',
+                upsert: true,
               ),
             )
             .timeout(const Duration(seconds: 45));
@@ -1452,6 +1903,7 @@ class Family extends ChangeNotifier {
             'object_path': paths.first,
             'extra_paths': paths.skip(1).toList(),
             'caption': caption,
+            'client_id': clientId,
           })
           .select(_photoFields)
           .single()
@@ -1464,8 +1916,27 @@ class Family extends ChangeNotifier {
     } on PostgrestException {
       if (me?.id == author.id) unawaited(_removeImages(paths));
       throw const ApiFailure('Could not publish the post. Try again.');
-    } catch (_) {
-      if (!submitted && me?.id == author.id) unawaited(_removeImages(paths));
+    } catch (error) {
+      if (!submitted && me?.id == author.id) {
+        final mediaKey = 'outbox:$clientId';
+        try {
+          if (!_canQueueOffline(error)) throw error;
+          for (var i = 0; i < images.length; i++) {
+            await offline_media.saveOfflineMedia('$mediaKey:$i', images[i]);
+          }
+          await _queueChange({
+            'type': 'post',
+            'user_id': author.userId,
+            'client_id': clientId,
+            'media_key': mediaKey,
+            'paths': paths,
+            'content_types': formats.map((format) => format.$2).toList(),
+            'caption': caption,
+          });
+          return;
+        } catch (_) {}
+        unawaited(_removeImages(paths));
+      }
       throw ApiFailure(
         submitted
             ? 'Could not confirm the post. Check the feed before retrying.'
@@ -1574,7 +2045,29 @@ class Family extends ChangeNotifier {
       .createSignedUrl(file.path, 900)
       .timeout(const Duration(seconds: 8));
   Future<Uint8List> downloadAttachment(ChatAttachment file) =>
-      _chatBucket.download(file.path).timeout(const Duration(seconds: 45));
+      _downloadAttachmentOfflineFirst(file);
+
+  String _attachmentCacheKey(String path) =>
+      '${_client?.auth.currentUser?.id ?? 'signed-out'}:family-chat:$path';
+
+  Future<Uint8List> _downloadAttachmentOfflineFirst(ChatAttachment file) async {
+    try {
+      final bytes = await _chatBucket
+          .download(file.path)
+          .timeout(const Duration(seconds: 45));
+      await offline_media.saveOfflineMedia(
+        _attachmentCacheKey(file.path),
+        bytes,
+      );
+      return bytes;
+    } catch (_) {
+      final bytes = await offline_media.readOfflineMedia(
+        _attachmentCacheKey(file.path),
+      );
+      if (bytes == null) rethrow;
+      return bytes;
+    }
+  }
 
   Future<void> send(String body, {UploadAttachment? file}) async {
     final author = me;
@@ -1584,6 +2077,7 @@ class Family extends ChangeNotifier {
       throw const ApiFailure('Choose a file smaller than 25 MB.');
     }
     final peerId = chatPeer?.id;
+    final clientId = _newClientId();
     final path = file == null ? null : '${author.userId}/${_newObjectId()}';
     try {
       if (file != null) {
@@ -1602,6 +2096,7 @@ class Family extends ChangeNotifier {
               'member_id': author.id,
               'body': body,
               'recipient_id': peerId,
+              'client_id': clientId,
               if (file != null)
                 'attachment': {
                   'path': path,
@@ -1615,6 +2110,14 @@ class Family extends ChangeNotifier {
             .timeout(const Duration(seconds: 12)),
       );
       if (me?.id != author.id || chatPeer?.id != peerId) return;
+      if (file != null) {
+        unawaited(
+          offline_media.saveOfflineMedia(
+            _attachmentCacheKey(path!),
+            file.bytes,
+          ),
+        );
+      }
       _sendVersion++;
       _mergeMessages([message]);
       _notify();
@@ -1625,7 +2128,76 @@ class Family extends ChangeNotifier {
         } catch (_) {}
       }
       throw const ApiFailure('Could not send the message.');
-    } catch (_) {
+    } catch (error) {
+      if (me?.id == author.id) {
+        if (!_canQueueOffline(error)) {
+          throw const ApiFailure('Could not send the message.');
+        }
+        if (file != null) {
+          final mediaKey = 'outbox:chat:$clientId';
+          try {
+            await offline_media.saveOfflineMedia(mediaKey, file.bytes);
+            await _queueChange({
+              'type': 'message_attachment',
+              'user_id': author.userId,
+              'client_id': clientId,
+              'recipient_id': peerId,
+              'chat_stream': peerId == null ? 'family' : 'direct:$peerId',
+              'created_at': DateTime.now().toIso8601String(),
+              'body': body,
+              'path': path,
+              'media_key': mediaKey,
+              'name': file.name,
+              'kind': file.kind,
+              'size': file.bytes.length,
+              'content_type': file.contentType,
+            });
+            _sendVersion++;
+            _mergeMessages([
+              Message(
+                -clientId.hashCode.abs(),
+                author.id,
+                author.name,
+                body,
+                DateTime.now(),
+                ChatAttachment(
+                  path: path!,
+                  name: file.name,
+                  kind: file.kind,
+                  size: file.bytes.length,
+                ),
+                true,
+              ),
+            ]);
+            _notify();
+            return;
+          } catch (_) {}
+        } else {
+          await _queueChange({
+            'type': 'message',
+            'user_id': author.userId,
+            'client_id': clientId,
+            'recipient_id': peerId,
+            'body': body,
+            'chat_stream': peerId == null ? 'family' : 'direct:$peerId',
+            'created_at': DateTime.now().toIso8601String(),
+          });
+          _sendVersion++;
+          _mergeMessages([
+            Message(
+              -clientId.hashCode.abs(),
+              author.id,
+              author.name,
+              body,
+              DateTime.now(),
+              null,
+              true,
+            ),
+          ]);
+          _notify();
+          return;
+        }
+      }
       throw const ApiFailure(
         'Could not confirm the message. Check the conversation before retrying.',
       );
