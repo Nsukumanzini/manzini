@@ -1,6 +1,6 @@
 # Manzini Family
 
-A private Flutter family gallery, group chat, and member directory. Supabase
+A Flutter family gallery, group chat, and member directory. Supabase
 handles account access, real-time updates, and private photo storage. Vercel
 serves the web app.
 
@@ -11,10 +11,9 @@ serves the web app.
 - **Gallery** opens first. Choose **Add photo** to share a picture.
 - Open the account menu and choose **Change profile photo** to update your avatar.
 - **Chat** loads the latest 100 messages when you first open it.
-- To add someone, an organizer opens **Family → Add family member**, enters a
-  unique name, and shares the generated password privately. The family
-  member has seven days to choose **Sign up** and create their account with
-  those details. They choose **Log in** on later visits.
+- Share the app URL with family members. They choose **Register** and enter a
+  nickname, date of birth, and password. A profile photo is optional.
+  Anyone with the URL can register as a regular member.
 
 ## Run locally
 
@@ -27,8 +26,7 @@ in the Supabase Edge Functions runtime.
 ```sh
 flutter run -d chrome \
   --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY \
-  --dart-define=FAMILY_WEB_URL=https://manzini-family.vercel.app
+  --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
 ```
 
 ## Deploy or rebuild
@@ -48,8 +46,8 @@ values ('organizer@example.com', 'Organizer', decode('SHA256_HEX', 'hex'),
         true, now() + interval '7 days');
 ```
 
-The organizer uses **Sign up** with their chosen name and password. For Vercel,
-set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `FAMILY_WEB_URL`.
+The organizer uses **Log in** with their chosen name and starter password. For
+Vercel, set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
 The build script produces `build/web`.
 
 Android and iPhone use the same Dart defines. Build with

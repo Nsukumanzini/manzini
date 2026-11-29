@@ -17,5 +17,4 @@ export FLUTTER_SUPPRESS_ANALYTICS=true
 "$flutter_bin" pub get --enforce-lockfile
 "$flutter_bin" build web --no-pub --no-web-resources-cdn \
   --dart-define="SUPABASE_URL=$SUPABASE_URL" \
-  --dart-define="SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY" \
-  --dart-define="FAMILY_WEB_URL=${FAMILY_WEB_URL:-}"
+  --dart-define="SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY"

@@ -10,7 +10,6 @@ import 'entry.dart';
 import 'family.dart';
 import 'family_pages.dart';
 import 'gallery.dart';
-import 'invite_page.dart';
 import 'palette.dart';
 import 'text_entry.dart';
 import 'welcome.dart';
@@ -914,22 +913,11 @@ class DirectoryView extends StatelessWidget {
         '${family.members.length} family members',
         style: const TextStyle(color: muted),
       ),
-      if (family.me?.canInvite == true) ...[
-        const SizedBox(height: 14),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            icon: const Icon(Icons.person_add_alt_1_rounded),
-            label: const Text('Add family member'),
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(builder: (_) => InvitePage(family: family)),
-            ),
-          ),
-        ),
-      ],
       const SizedBox(height: 18),
       if (onChat != null && family.members.length <= 1)
-        const Text('Invite a family member to start a direct conversation.'),
+        const Text(
+          'Direct conversations appear here when other family members register.',
+        ),
       for (final member in family.members.where(
         (member) => onChat == null || member.id != family.me?.id,
       )) ...[

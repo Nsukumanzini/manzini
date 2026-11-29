@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'family.dart';
 import 'gallery.dart';
 import 'palette.dart';
-import 'registration_link.dart';
 import 'text_entry.dart';
 
 class Entry extends StatefulWidget {
@@ -23,13 +22,12 @@ class Entry extends StatefulWidget {
 class _EntryState extends State<Entry> {
   final name = TextEditingController();
   final password = TextEditingController();
-  final invite = currentRegistrationInvite();
   DateTime? birthday;
   Uint8List? avatar;
   bool pickingPhoto = false;
   bool busy = false;
   bool reveal = false;
-  late bool registering = invite != null;
+  bool registering = false;
   String? error;
 
   Future<void> chooseBirthday() async {
@@ -63,7 +61,7 @@ class _EntryState extends State<Entry> {
   }
 
   Future<void> submit() async {
-    if (busy || pickingPhoto || (registering && invite == null)) return;
+    if (busy || pickingPhoto) return;
     final nickname = name.text.trim();
     final pass = password.text;
     if (nickname.isEmpty || pass.isEmpty) {
@@ -91,11 +89,9 @@ class _EntryState extends State<Entry> {
         nickname,
         pass,
         signUp: registering,
-        invitation: registering ? invite : null,
         birthday: registering ? birthday : null,
         avatar: registering ? avatar : null,
       );
-      if (registering) clearRegistrationInvite();
     } on ApiFailure catch (failure) {
       if (mounted) setState(() => error = failure.message);
     } finally {
@@ -197,7 +193,6 @@ class _EntryState extends State<Entry> {
     required bool wide,
     required bool compact,
   }) {
-    final needsLink = registering && invite == null;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         wide ? 46 : 22,
@@ -264,9 +259,6 @@ class _EntryState extends State<Entry> {
               'Manzini Family is temporarily unavailable.',
               style: TextStyle(color: muted),
             ),
-          ] else if (needsLink) ...[
-            const SizedBox(height: 22),
-            const _RegistrationHelp(),
           ] else ...[
             SizedBox(height: compact ? 16 : 22),
             if (registering) ...[
@@ -529,44 +521,6 @@ class _EntryArtwork extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-class _RegistrationHelp extends StatelessWidget {
-  const _RegistrationHelp();
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: lavenderTint,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: const Padding(
-      padding: EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.link_rounded, color: accent),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Open your registration link',
-                  style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Ask your family organizer to send you a private link. Open it to finish setting up your account.',
-                  style: TextStyle(color: muted, height: 1.4),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     ),
   );
 }

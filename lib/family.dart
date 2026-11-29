@@ -283,7 +283,6 @@ class Family extends ChangeNotifier {
     String name,
     String password, {
     required bool signUp,
-    String? invitation,
     DateTime? birthday,
     Uint8List? avatar,
   }) async {
@@ -304,7 +303,6 @@ class Family extends ChangeNotifier {
               'name': name.trim(),
               'password': password,
               'intent': signUp ? 'register' : 'log_in',
-              if (signUp) 'invitation': invitation?.trim(),
               if (birthday != null) 'birthday': calendarDate(birthday),
             },
           )
@@ -872,21 +870,6 @@ class Family extends ChangeNotifier {
       throw const ApiFailure(
         'Could not confirm the message was sent. Check the conversation before retrying.',
       );
-    }
-  }
-
-  Future<String> issueInvite(String name) async {
-    try {
-      return await _client!
-          .rpc<String>(
-            'family_issue_named_invite',
-            params: {'invite_name': name},
-          )
-          .timeout(const Duration(seconds: 12));
-    } on PostgrestException catch (error) {
-      throw ApiFailure(error.message);
-    } catch (_) {
-      throw const ApiFailure('Could not create the invitation. Try again.');
     }
   }
 

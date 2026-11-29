@@ -48,39 +48,6 @@
       const url = new URL(location.href);
       const software = url.searchParams.get('render') === 'software';
 
-      // A fragment keeps the registration link out of HTTP requests and referrers.
-      const key = 'family-registration-link';
-      const fragment = new URLSearchParams(url.hash.slice(1));
-      const invitation = fragment.get('join');
-      if (invitation !== null) {
-        if (/^[a-f0-9]{48}$/i.test(invitation)) {
-          window.familyRegistrationInvite = invitation;
-        }
-        url.hash = '';
-        history.replaceState(history.state, '', url);
-      }
-      try {
-        if (window.familyRegistrationInvite) {
-          sessionStorage.setItem(key, window.familyRegistrationInvite);
-        } else if (invitation !== null) {
-          sessionStorage.removeItem(key);
-        } else {
-          window.familyRegistrationInvite = sessionStorage.getItem(key);
-        }
-      } catch (_) {
-        // The link still works on browsers that block tab storage.
-      }
-      window.clearFamilyRegistrationInvite = () => {
-        window.familyRegistrationInvite = null;
-        try { sessionStorage.removeItem(key); } catch (_) {}
-      };
-      window.addEventListener('hashchange', (event) => {
-        const target = new URL(event.newURL);
-        if (!new URLSearchParams(target.hash.slice(1)).has('join')) return;
-        history.replaceState(history.state, '', target);
-        location.reload();
-      });
-
       const showRecovery = (message) => {
         if (!splash.isConnected) return;
         status.textContent = message;
