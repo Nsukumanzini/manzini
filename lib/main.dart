@@ -6,13 +6,18 @@ import 'dart:ui' show ImageFilter;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import 'android_device_push.dart';
+import 'browser_push.dart';
+import 'chat_media.dart';
 import 'entry.dart';
 import 'family.dart';
 import 'family_pages.dart';
 import 'gallery.dart';
 import 'palette.dart';
+import 'social_pages.dart';
 import 'text_entry.dart';
 import 'welcome.dart';
 
@@ -316,6 +321,13 @@ class _FamilySpaceState extends State<FamilySpace> {
   final latestActivity = <String, int>{};
   bool activityStarted = false;
   bool checkingActivity = false;
+  bool devicePrompt = false;
+  bool requestingDevice = false;
+  OverlayEntry? alertOverlay;
+  Timer? alertTimer;
+  UploadAttachment? attachment;
+  final shownNotices = <int>{};
+  bool noticeOpen = false;
 
   @override
   void initState() {
@@ -323,6 +335,7 @@ class _FamilySpaceState extends State<FamilySpace> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(openPushDestination(Uri.base.queryParameters));
+      unawaited(checkDeviceAlerts());
       if (isAndroidApp) {
         listenForAndroidNotifications(
           (data) => unawaited(openPushDestination(data)),
@@ -331,6 +344,182 @@ class _FamilySpaceState extends State<FamilySpace> {
       }
     });
   }
+
+  Future<void> checkDeviceAlerts() async {
+    final supported =
+        browserPushSupported ||
+        (isAndroidApp && await androidDevicePushSupported());
+    if (!supported) return;
+    var enabled = false;
+    try {
+      enabled = await widget.family.devicePushEnabled();
+    } catch (_) {}
+    if (!mounted || enabled) return;
+    setState(() => devicePrompt = true);
+    if (isAndroidApp || browserPushPermissionGranted) {
+      await enableDeviceAlerts();
+    }
+  }
+
+  Future<void> enableDeviceAlerts() async {
+    if (requestingDevice) return;
+    setState(() => requestingDevice = true);
+    try {
+      await widget.family.enableDevicePush();
+      if (mounted) setState(() => devicePrompt = false);
+    } catch (error) {
+      if (mounted) {
+        showBanner(
+          error is ApiFailure
+              ? error.message
+              : 'Allow alerts in your device settings.',
+          Icons.notifications_outlined,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => requestingDevice = false);
+    }
+  }
+
+  void dismissBanner() {
+    alertTimer?.cancel();
+    alertOverlay?.remove();
+    alertOverlay = null;
+  }
+
+  void showBanner(String text, IconData icon, {VoidCallback? onOpen}) {
+    dismissBanner();
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+    final entry = OverlayEntry(
+      builder: (context) => Positioned(
+        top: MediaQuery.paddingOf(context).top + 8,
+        left: 10,
+        right: 10,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Material(
+              color: Colors.transparent,
+              child: LiquidChatSurface(
+                child: ListTile(
+                  leading: _ChatEmblem(icon: icon),
+                  title: const Text(
+                    'Manzini Family',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(text, style: const TextStyle(color: ink)),
+                  onTap: onOpen == null
+                      ? null
+                      : () {
+                          dismissBanner();
+                          onOpen();
+                        },
+                  trailing: IconButton(
+                    tooltip: 'Dismiss alert',
+                    onPressed: dismissBanner,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    alertOverlay = entry;
+    overlay.insert(entry);
+    alertTimer = Timer(const Duration(seconds: 5), dismissBanner);
+  }
+
+  void showOrganizerPopup() {
+    if (noticeOpen || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final family = widget.family;
+    final member = family.me?.id;
+    final notice = family.notices.reversed
+        .where(
+          (item) =>
+              member != null &&
+              item.organizerId != member &&
+              (item.targetId == null || item.targetId == member) &&
+              (item.persistent || !item.viewed) &&
+              !shownNotices.contains(item.id),
+        )
+        .firstOrNull;
+    if (notice == null) return;
+    noticeOpen = true;
+    shownNotices.add(notice.id);
+    unawaited(presentNotice(notice));
+  }
+
+  Future<void> presentNotice(FamilyNotice notice) async {
+    try {
+      if (!notice.persistent) {
+        try {
+          if (!await widget.family.markNoticeViewed(notice.id)) return;
+        } catch (_) {
+          // The popup can still be displayed during a temporary connection loss.
+        }
+      }
+      if (!mounted || widget.family.me == null) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          icon: const Icon(Icons.campaign_outlined, color: accent),
+          title: Text(notice.title),
+          content: SingleChildScrollView(child: Text(notice.body)),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Got it'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      noticeOpen = false;
+      if (mounted) syncVisibleActivity();
+    }
+  }
+
+  void showUpdates() => openPage(
+    UpdatesPage(
+      family: widget.family,
+      open: (item) {
+        Navigator.of(context).pop();
+        switch (item['kind']) {
+          case 'event':
+            go(Destination.calendar);
+          case 'like':
+            go(Destination.gallery);
+            unawaited(openPhotoComments(item['source_id'] as int));
+          case 'report':
+            if (widget.family.me?.canInvite == true) {
+              openPage(ReportCenter(family: widget.family));
+            }
+          case 'notice':
+            final notice = widget.family.notices
+                .where((entry) => entry.id == item['source_id'])
+                .firstOrNull;
+            if (notice != null) {
+              showDialog<void>(
+                context: context,
+                builder: (dialog) => AlertDialog(
+                  title: Text(notice.title),
+                  content: SingleChildScrollView(child: Text(notice.body)),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+              );
+            }
+        }
+      },
+    ),
+  );
 
   Future<void> openInitialAndroidNotification() async {
     try {
@@ -353,6 +542,8 @@ class _FamilySpaceState extends State<FamilySpace> {
         openConversation(peer);
       case 'calendar':
         go(Destination.calendar);
+      case 'updates':
+        showUpdates();
       case 'gallery':
         go(Destination.gallery);
         final photoId = int.tryParse(data['photo'] ?? '');
@@ -433,6 +624,7 @@ class _FamilySpaceState extends State<FamilySpace> {
       checkingActivity = false;
       if (!mounted) return;
       final family = widget.family;
+      showOrganizerPopup();
       if (!family.activityReady) return;
       final visible =
           (ModalRoute.of(context)?.isCurrent ?? true) &&
@@ -449,44 +641,34 @@ class _FamilySpaceState extends State<FamilySpace> {
         unawaited(family.markRead(watching, family.messages.last.id));
       }
 
-      var newChat = false;
-      var newPhoto = false;
-      var newComment = false;
+      final messages = <String>[];
       for (final entry in family.activity.entries) {
         final previous = latestActivity[entry.key] ?? 0;
         if (entry.value.latest <= previous) continue;
         latestActivity[entry.key] = entry.value.latest;
-        if (entry.key == 'gallery') {
-          newPhoto |= !visible || selected != Destination.gallery;
-        } else if (entry.key == 'comments') {
-          newComment = true;
-        } else {
-          newChat |= entry.key != watching;
-        }
+        messages.add(entry.key);
       }
-      final alert = activityStarted && family.showAlerts && visible;
+      final foreground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
+          WidgetsBinding.instance.lifecycleState == null;
+      final alert = activityStarted && foreground && messages.isNotEmpty;
       activityStarted = true;
-      if (alert && (newChat || newPhoto || newComment)) {
-        final messenger = ScaffoldMessenger.of(context);
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              newChat && (newPhoto || newComment)
-                  ? 'New messages and gallery activity'
-                  : newChat
-                  ? 'New family message'
-                  : newComment
-                  ? 'New comment on a family photo'
-                  : 'New photo in the family gallery',
-            ),
-            action: SnackBarAction(
-              label: 'Open',
-              onPressed: () => newChat || newComment
-                  ? showActivity()
-                  : go(Destination.gallery),
-            ),
+      if (alert) {
+        final key = messages.first;
+        final (text, icon) = switch (key) {
+          'gallery' => ('New photos in the family feed', Icons.photo_outlined),
+          'comments' => (
+            'New comment on a family photo',
+            Icons.mode_comment_outlined,
           ),
+          'updates' => ('There’s a new family update', Icons.campaign_outlined),
+          'family' => ('New message in the family chat', Icons.groups_outlined),
+          _ => ('You have a new direct message', Icons.chat_bubble_outline),
+        };
+        showBanner(
+          messages.length > 1 ? 'New family activity' : text,
+          icon,
+          onOpen: showActivity,
         );
       }
     });
@@ -496,6 +678,10 @@ class _FamilySpaceState extends State<FamilySpace> {
     ActivityPage(
       family: widget.family,
       onOpen: (stream) {
+        if (stream == 'updates') {
+          showUpdates();
+          return;
+        }
         if (stream == 'comments') {
           unawaited(openCommentActivity());
           return;
@@ -527,7 +713,10 @@ class _FamilySpaceState extends State<FamilySpace> {
   void openConversation(Member? peer) {
     dismissAppKeyboard(context);
     setState(() {
-      if (widget.family.chatPeer?.id != peer?.id) draft.clear();
+      if (widget.family.chatPeer?.id != peer?.id) {
+        draft.clear();
+        attachment = null;
+      }
       selected = Destination.chats;
       directTab = peer != null;
       directPeer = peer;
@@ -540,6 +729,7 @@ class _FamilySpaceState extends State<FamilySpace> {
     dismissAppKeyboard(context);
     setState(() {
       draft.clear();
+      attachment = null;
       directTab = direct;
       if (direct) directPeer = null;
       updateVisibleChat();
@@ -558,11 +748,15 @@ class _FamilySpaceState extends State<FamilySpace> {
   Future<void> send() async {
     final original = draft.text;
     final body = original.trim();
-    if (sending || body.isEmpty) return;
+    final file = attachment;
+    if (sending || (body.isEmpty && file == null)) return;
     setState(() => sending = true);
     try {
-      await widget.family.send(body);
-      if (mounted && draft.text == original) draft.clear();
+      await widget.family.send(body, file: file);
+      if (mounted) {
+        if (draft.text == original) draft.clear();
+        if (identical(attachment, file)) setState(() => attachment = null);
+      }
     } on ApiFailure catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -592,6 +786,7 @@ class _FamilySpaceState extends State<FamilySpace> {
 
   @override
   void dispose() {
+    dismissBanner();
     listenForAndroidNotifications(null);
     draft.dispose();
     super.dispose();
@@ -651,6 +846,59 @@ class _FamilySpaceState extends State<FamilySpace> {
                       ),
                     ],
                   ),
+                  if (devicePrompt &&
+                      MediaQuery.viewInsetsOf(context).bottom == 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: LiquidChatSurface(
+                        child: ListTile(
+                          dense: true,
+                          leading: const Icon(
+                            Icons.notifications_active_outlined,
+                            color: accent,
+                          ),
+                          title: const Text(
+                            'Get family alerts when the app is closed',
+                          ),
+                          trailing: TextButton(
+                            onPressed: requestingDevice
+                                ? null
+                                : enableDeviceAlerts,
+                            child: const Text('Allow alerts'),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (kIsWeb &&
+                      defaultTargetPlatform == TargetPlatform.iOS &&
+                      !browserPushSupported)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: TextButton.icon(
+                        icon: const Icon(
+                          Icons.add_to_home_screen_rounded,
+                          size: 18,
+                        ),
+                        label: const Text(
+                          'Add to Home Screen for device alerts',
+                        ),
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (dialog) => AlertDialog(
+                            title: const Text('Enable iPhone alerts'),
+                            content: const Text(
+                              'In Safari, tap Share, then Add to Home Screen. Open Manzini Family from the Home Screen and tap Allow alerts.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialog),
+                                child: const Text('Got it'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   SizedBox(height: wide ? 26 : 13),
                   Expanded(
                     child: Row(
@@ -743,6 +991,7 @@ class _FamilySpaceState extends State<FamilySpace> {
                                             onBack: directTab
                                                 ? () => setState(() {
                                                     draft.clear();
+                                                    attachment = null;
                                                     directPeer = null;
                                                     updateVisibleChat();
                                                   })
@@ -750,6 +999,13 @@ class _FamilySpaceState extends State<FamilySpace> {
                                             newMessagesFrom: newMessagesFrom,
                                             draft: draft,
                                             sending: sending,
+                                            attachment: attachment,
+                                            onAttach: (file) => setState(
+                                              () => attachment = file,
+                                            ),
+                                            onRemoveAttachment: () => setState(
+                                              () => attachment = null,
+                                            ),
                                             send: send,
                                           ),
                                   ),
@@ -836,6 +1092,28 @@ class _FamilySpaceState extends State<FamilySpace> {
                                             ),
                                           ),
                                         ),
+                                        if (me.canInvite) ...[
+                                          ListTile(
+                                            leading: const Icon(
+                                              Icons.campaign_outlined,
+                                            ),
+                                            title: const Text(
+                                              'Organizer notices',
+                                            ),
+                                            onTap: () => openPage(
+                                              NoticeCenter(family: family),
+                                            ),
+                                          ),
+                                          ListTile(
+                                            leading: const Icon(
+                                              Icons.flag_outlined,
+                                            ),
+                                            title: const Text('Reported posts'),
+                                            onTap: () => openPage(
+                                              ReportCenter(family: family),
+                                            ),
+                                          ),
+                                        ],
                                         if (me.canInvite)
                                           ListTile(
                                             leading: const Icon(
@@ -874,27 +1152,10 @@ class _FamilySpaceState extends State<FamilySpace> {
                   if (!wide &&
                       MediaQuery.viewInsetsOf(context).bottom == 0) ...[
                     const SizedBox(height: 7),
-                    Glass(
-                      padding: EdgeInsets.zero,
-                      child: NavigationBar(
-                        height: 66,
-                        backgroundColor: Colors.transparent,
-                        indicatorColor: lavenderTint,
-                        selectedIndex: selected.index,
-                        onDestinationSelected: (index) =>
-                            go(Destination.values[index]),
-                        destinations: [
-                          for (final destination in Destination.values)
-                            NavigationDestination(
-                              icon: destinationIcon(destination),
-                              selectedIcon: destinationIcon(
-                                destination,
-                                active: true,
-                              ),
-                              label: destination.label,
-                            ),
-                        ],
-                      ),
+                    FamilyBottomBar(
+                      selected: selected,
+                      onSelect: go,
+                      badge: badge,
                     ),
                   ],
                 ],
@@ -944,10 +1205,31 @@ class Avatar extends StatelessWidget {
   }
 }
 
-class DirectoryView extends StatelessWidget {
+class DirectoryView extends StatefulWidget {
   const DirectoryView({super.key, required this.family, this.onChat});
   final Family family;
   final ValueChanged<Member>? onChat;
+
+  @override
+  State<DirectoryView> createState() => _DirectoryViewState();
+}
+
+class _DirectoryViewState extends State<DirectoryView> {
+  final search = TextEditingController();
+  Family get family => widget.family;
+  ValueChanged<Member>? get onChat => widget.onChat;
+  @override
+  void initState() {
+    super.initState();
+    search.addListener(searchChanged);
+  }
+
+  void searchChanged() => setState(() {});
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -972,6 +1254,17 @@ class DirectoryView extends StatelessWidget {
             ),
           ),
         ),
+      if (onChat != null) ...[
+        const SizedBox(height: 10),
+        AppTextField(
+          controller: search,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(
+            labelText: 'Search family members',
+            prefixIcon: Icon(Icons.search_rounded),
+          ),
+        ),
+      ],
       const SizedBox(height: 18),
       if (onChat != null && family.members.length <= 1)
         const Glass(
@@ -980,7 +1273,12 @@ class DirectoryView extends StatelessWidget {
           ),
         ),
       for (final member in family.members.where(
-        (member) => onChat == null || member.id != family.me?.id,
+        (member) =>
+            onChat == null ||
+            (member.id != family.me?.id &&
+                member.name.toLowerCase().contains(
+                  search.text.trim().toLowerCase(),
+                )),
       )) ...[
         LiquidChatSurface(
           child: ListTile(
@@ -1022,6 +1320,9 @@ class ChatView extends StatelessWidget {
     required this.family,
     required this.draft,
     required this.sending,
+    required this.attachment,
+    required this.onAttach,
+    required this.onRemoveAttachment,
     required this.send,
     this.peer,
     this.onBack,
@@ -1031,6 +1332,9 @@ class ChatView extends StatelessWidget {
   final Family family;
   final TextEditingController draft;
   final bool sending;
+  final UploadAttachment? attachment;
+  final ValueChanged<UploadAttachment> onAttach;
+  final VoidCallback onRemoveAttachment;
   final VoidCallback send;
   final Member? peer;
   final VoidCallback? onBack;
@@ -1185,6 +1489,7 @@ class ChatView extends StatelessWidget {
                               ),
                             ),
                           MessageBubble(
+                            family: family,
                             message: message,
                             mine: message.memberId == family.me?.id,
                             author: author,
@@ -1197,11 +1502,27 @@ class ChatView extends StatelessWidget {
                   ),
           ),
           const Divider(height: 1, color: edge),
+          if (attachment case final file?)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.attach_file_rounded, color: accent),
+              title: Text(
+                file.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: 'Remove attachment',
+                onPressed: sending ? null : onRemoveAttachment,
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
           FrostedChatBar(
             padding: const EdgeInsets.all(10),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                ChatFileButton(attach: onAttach, enabled: !sending),
                 Expanded(
                   child: AppTextField(
                     controller: draft,
@@ -1228,7 +1549,9 @@ class ChatView extends StatelessWidget {
                   valueListenable: draft,
                   builder: (context, value, _) => IconButton.filled(
                     tooltip: 'Send message',
-                    onPressed: sending || value.text.trim().isEmpty
+                    onPressed:
+                        sending ||
+                            (value.text.trim().isEmpty && attachment == null)
                         ? null
                         : send,
                     icon: sending
@@ -1279,12 +1602,14 @@ class DateDivider extends StatelessWidget {
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
+    required this.family,
     required this.message,
     required this.mine,
     required this.author,
     required this.avatarUrl,
     required this.groupStart,
   });
+  final Family family;
   final Message message;
   final bool mine;
   final Member? author;
@@ -1360,10 +1685,13 @@ class MessageBubble extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                   ],
-                  Text(
-                    message.body,
-                    style: TextStyle(height: 1.35, color: mine ? paper : ink),
-                  ),
+                  if (message.attachment case final file?)
+                    ChatAttachmentTile(family: family, file: file, mine: mine),
+                  if (message.body.isNotEmpty)
+                    Text(
+                      message.body,
+                      style: TextStyle(height: 1.35, color: mine ? paper : ink),
+                    ),
                   const SizedBox(height: 4),
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1572,4 +1900,94 @@ class _FamilyAvatarStack extends StatelessWidget {
       ),
     );
   }
+}
+
+class FamilyBottomBar extends StatelessWidget {
+  const FamilyBottomBar({
+    super.key,
+    required this.selected,
+    required this.onSelect,
+    required this.badge,
+  });
+  final Destination selected;
+  final ValueChanged<Destination> onSelect;
+  final int Function(Destination) badge;
+  @override
+  Widget build(BuildContext context) => LiquidChatSurface(
+    child: FrostedChatBar(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+      child: Row(
+        children: [
+          for (final destination in Destination.values)
+            Expanded(
+              child: Semantics(
+                selected: selected == destination,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => onSelect(destination),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Badge.count(
+                          count: badge(destination),
+                          isLabelVisible: badge(destination) > 0,
+                          child: Container(
+                            width: 44,
+                            height: 33,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: selected == destination
+                                    ? const [
+                                        Color(0xfff4e9ff),
+                                        Color(0xffcdb3f0),
+                                      ]
+                                    : const [
+                                        Color(0xfaffffff),
+                                        Color(0x8ee5d9f0),
+                                      ],
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x38553f78),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 3),
+                                ),
+                              ],
+                              border: Border.all(
+                                color: const Color(0xd0ffffff),
+                              ),
+                            ),
+                            child: Icon(
+                              selected == destination
+                                  ? destination.selectedIcon
+                                  : destination.icon,
+                              color: selected == destination ? accent : muted,
+                              size: 21,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          destination.label,
+                          style: TextStyle(
+                            color: selected == destination ? accent : ink,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }

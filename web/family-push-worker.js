@@ -8,9 +8,11 @@ self.addEventListener('push', (event) => {
     return;
   }
   const kind = notification?.kind;
-  if (!['gallery', 'chats', 'comments', 'calendar'].includes(kind)) return;
+  if (!['gallery', 'chats', 'comments', 'calendar', 'updates'].includes(kind)) return;
   const destination = new URL('./', self.registration.scope);
-  destination.searchParams.set('open', kind === 'comments' ? 'gallery' : kind);
+  const open = kind === 'comments' || notification.updateKind === 'like' ? 'gallery' :
+    notification.updateKind === 'event' ? 'calendar' : kind;
+  destination.searchParams.set('open', open);
   if (Number.isSafeInteger(notification.peer)) destination.searchParams.set('peer', notification.peer);
   if (Number.isSafeInteger(notification.photo)) destination.searchParams.set('photo', notification.photo);
   const fallback = kind === 'gallery' ? 'A new photo is in the family gallery.' : 'You have new family activity.';

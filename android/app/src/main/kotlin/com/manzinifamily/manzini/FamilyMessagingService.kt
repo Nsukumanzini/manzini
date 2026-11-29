@@ -20,12 +20,17 @@ class FamilyMessagingService : FirebaseMessagingService() {
         ) return
         val data = message.data
         val kind = data["kind"] ?: return
-        if (kind !in setOf("chats", "gallery", "comments", "calendar")) return
+        if (kind !in setOf("chats", "gallery", "comments", "calendar", "updates")) return
         val body = data["body"] ?: return
         val notificationId = "${kind}:${data["id"]}".hashCode()
+        val open = when {
+            kind == "comments" || data["updateKind"] == "like" -> "gallery"
+            data["updateKind"] == "event" -> "calendar"
+            else -> kind
+        }
         val destination = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("family_kind", if (kind == "comments") "gallery" else kind)
+            .putExtra("family_kind", open)
             .putExtra("family_peer", data["peer"])
             .putExtra("family_photo", data["photo"])
         val pending = PendingIntent.getActivity(this, notificationId, destination,

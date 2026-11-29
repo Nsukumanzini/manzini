@@ -4,6 +4,9 @@ import 'dart:js_interop_unsafe';
 @JS('familyPushSupported')
 external JSBoolean _supported();
 
+@JS('familyPushPermissionGranted')
+external JSBoolean _granted();
+
 @JS('familyPushEndpoint')
 external JSPromise<JSString?> _endpoint();
 
@@ -18,6 +21,9 @@ external JSPromise<JSAny?> _unsubscribe();
 
 bool get browserPushSupported =>
     globalContext.has('familyPushSupported') && _supported().toDart;
+
+bool get browserPushPermissionGranted =>
+    globalContext.has('familyPushPermissionGranted') && _granted().toDart;
 
 Future<String?> browserPushEndpoint() async =>
     (await _endpoint().toDart)?.toDart;

@@ -19,6 +19,7 @@
   }
 
   window.familyPushSupported = supported;
+  window.familyPushPermissionGranted = () => supported() && Notification.permission === 'granted';
   window.familyPushEndpoint = async () => (await getSubscription())?.endpoint ?? null;
   window.familyPushUnsubscribe = async () => (await getSubscription())?.unsubscribe();
   window.familyPushPermission = async () => supported() && await Notification.requestPermission() === 'granted';

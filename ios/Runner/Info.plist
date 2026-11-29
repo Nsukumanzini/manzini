@@ -68,6 +68,8 @@
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos for your family gallery and profile.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record voice notes for your family conversations.</string>
 	<key>UIUserInterfaceStyle</key>
 	<string>Light</string>
 </dict>

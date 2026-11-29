@@ -1,10 +1,19 @@
 import webPush from "npm:web-push@3.6.7";
 import { firebaseAccessToken, sendAndroid, type FirebaseAccount } from "./firebase.ts";
 
-type Payload = { kind: string; id: number; photo?: number; peer?: number; eventCount?: number };
+type Payload = { kind: string; id: number; photo?: number; peer?: number; eventCount?: number; updateKind?: string };
 
 function description(payload: Payload) {
   switch (payload.kind) {
+    case "updates": {
+      switch (payload.updateKind) {
+        case "event": return "There’s a new event on the family calendar.";
+        case "notice": return "Your family organizer posted a notice.";
+        case "report": return "A gallery post needs organizer review.";
+        case "like": return "Someone liked your gallery post.";
+        default: return "You have a new family update.";
+      }
+    }
     case "gallery": return "A new photo is in the family gallery.";
     case "comments": return "There’s a new comment on a family photo.";
     case "calendar": {
@@ -69,7 +78,7 @@ Deno.serve(async (request) => {
     const raw = await request.text();
     if (raw.length > 512) return new Response(null, { status: 400 });
     const { kind, entry } = JSON.parse(raw);
-    if (!["chats", "gallery", "comments", "calendar"].includes(kind) || !Number.isSafeInteger(entry) || entry < 1) {
+    if (!["chats", "gallery", "comments", "calendar", "updates"].includes(kind) || !Number.isSafeInteger(entry) || entry < 1) {
       return new Response(null, { status: 400 });
     }
     const delivery = await rpc("family_push_delivery", { kind, entry });

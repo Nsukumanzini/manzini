@@ -17,11 +17,10 @@ serves the web app.
 
 ## Notifications
 
-Enable **More → Settings → Device notifications** in a supported browser. On
-iPhone, add the web app to the Home Screen and open it from there before enabling
-alerts. The app sends alerts for family and direct chat messages, new gallery
-photos, and photo comments. The shared calendar summary is scheduled every day
-at 8:00 AM South Africa time, including days with no events.
+In-app alerts are automatic. Allow device alerts when the app asks to receive
+them when closed. On iPhone, add the web app to the Home Screen and open it
+from there. The daily calendar summary is scheduled at 8:00 AM South Africa
+time, including days with no events.
 
 For an installed Android build, register `com.manzinifamily.manzini` in a
 Firebase project and put its Android app configuration at
@@ -29,8 +28,7 @@ Firebase project and put its Android app configuration at
 Messaging API and add a service account with permission to send messages as the
 `family_firebase_service_account` secret in Supabase Vault. Store the full
 service-account JSON in Vault and keep it out of the app and repository. Build
-and distribute the updated Android app, then enable **Device notifications**
-from the app settings.
+and distribute the updated Android app. Users grant device permission when the app asks.
 
 ## Run locally
 

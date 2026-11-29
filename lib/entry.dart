@@ -29,6 +29,7 @@ class _EntryState extends State<Entry> {
   bool reveal = false;
   bool registering = false;
   String? error;
+  String? shownRestriction;
 
   Future<void> chooseBirthday() async {
     dismissAppKeyboard(context);
@@ -93,7 +94,25 @@ class _EntryState extends State<Entry> {
         avatar: registering ? avatar : null,
       );
     } on ApiFailure catch (failure) {
-      if (mounted) setState(() => error = failure.message);
+      if (mounted) {
+        setState(() => error = failure.message);
+        if (failure.accountDisabled) {
+          await showDialog<void>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              icon: const Icon(Icons.lock_outline_rounded),
+              title: const Text('Account access'),
+              content: Text(failure.message),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          );
+        }
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -138,6 +157,29 @@ class _EntryState extends State<Entry> {
 
   @override
   Widget build(BuildContext context) {
+    final restricted = widget.family.accessNotice;
+    if (restricted != null && restricted != shownRestriction) {
+      shownRestriction = restricted;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          showDialog<void>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              icon: const Icon(Icons.lock_outline_rounded),
+              title: const Text('Account access'),
+              content: Text(restricted),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          );
+        }
+      });
+    }
+
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return LayoutBuilder(
       builder: (context, constraints) {

@@ -109,7 +109,18 @@ Deno.serve(async (request) => {
     if (login.status === 429) return json(429, { error: "Too many attempts. Try again shortly." });
     if (login.status >= 500) return unavailable();
     if (!hasAccount || !login.ok) return invalid();
-    return json(200, await login.json());
+    const session = await login.json();
+    if (!registering) {
+      const access = await post("rest/v1/rpc/family_ban_message", adminKey, {
+        account_id: session.user.id,
+      });
+      if (!access.ok) return unavailable();
+      const restriction = await access.json();
+      if (typeof restriction === "string") {
+        return json(403, { code: "account_disabled", error: restriction });
+      }
+    }
+    return json(200, session);
   } catch {
     return json(503, { error: "Could not connect. Check your connection and try again." });
   }

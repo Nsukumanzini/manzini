@@ -1,10 +1,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
-import 'android_device_push.dart';
-import 'browser_push.dart';
 import 'family.dart';
 import 'gallery.dart';
 import 'palette.dart';
@@ -73,6 +70,7 @@ class ActivityPage extends StatelessWidget {
                 title: Text(switch (entry.key) {
                   'gallery' => 'New photos',
                   'comments' => 'New photo comments',
+                  'updates' => 'Family updates',
                   'family' => 'Family chat',
                   _ =>
                     family.accounts
@@ -178,126 +176,25 @@ class _ProfilePageState extends State<ProfilePage> {
   );
 }
 
-class SettingsPage extends StatefulWidget {
+class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.family});
   final Family family;
 
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
-}
-
-class _SettingsPageState extends State<SettingsPage> {
-  bool saving = false;
-  bool pushBusy = false;
-  late final Future<bool> androidAvailable = androidDevicePushSupported();
-  late Future<bool> pushEnabled = widget.family.devicePushEnabled();
-
-  Future<void> _deviceAlerts(bool enabled) async {
-    if (pushBusy) return;
-    setState(() => pushBusy = true);
-    try {
-      if (enabled) {
-        await widget.family.enableDevicePush();
-      } else {
-        await widget.family.disableDevicePush();
-      }
-      if (mounted) {
-        setState(() => pushEnabled = widget.family.devicePushEnabled());
-      }
-    } catch (error) {
-      if (mounted) {
-        _notice(
-          context,
-          error is ApiFailure
-              ? error.message
-              : 'Could not update device notifications. Try again.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => pushBusy = false);
-    }
-  }
-
-  Future<void> _alerts(bool enabled) async {
-    setState(() => saving = true);
-    try {
-      await widget.family.setAlerts(enabled);
-    } on ApiFailure catch (error) {
-      if (mounted) _notice(context, error.message);
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  Widget deviceSwitch() => FutureBuilder(
-    future: pushEnabled,
-    builder: (context, state) => SwitchListTile(
-      secondary: const Icon(Icons.notifications_active_outlined),
-      title: const Text('Device notifications'),
-      subtitle: const Text(
-        'Receive messages, gallery activity, and the daily calendar at 8:00 AM South Africa time.',
-      ),
-      value: state.data ?? false,
-      onChanged:
-          pushBusy ||
-              state.connectionState != ConnectionState.done ||
-              widget.family.me == null
-          ? null
-          : _deviceAlerts,
-    ),
-  );
-
-  @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Settings')),
-    body: ListenableBuilder(
-      listenable: widget.family,
-      builder: (context, _) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          SwitchListTile(
-            secondary: const Icon(Icons.notifications_outlined),
-            title: const Text('In-app notifications'),
-            subtitle: const Text(
-              'Show alerts for new messages, photos, and comments while the app is open.',
-            ),
-            value: widget.family.showAlerts,
-            onChanged: saving || widget.family.me == null ? null : _alerts,
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        ListTile(
+          leading: const Icon(Icons.lock_outline),
+          title: const Text('Change password'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => _PasswordPage(family: family)),
           ),
-          if (browserPushSupported) deviceSwitch(),
-          if (isAndroidApp)
-            FutureBuilder(
-              future: androidAvailable,
-              builder: (context, state) => state.data == true
-                  ? deviceSwitch()
-                  : const ListTile(
-                      leading: Icon(Icons.notifications_active_outlined),
-                      title: Text('Device notifications'),
-                      subtitle: Text(
-                        'This Android installation needs Firebase setup. The web app supports device alerts.',
-                      ),
-                    ),
-            ),
-          if (kIsWeb && !browserPushSupported)
-            const ListTile(
-              leading: Icon(Icons.notifications_active_outlined),
-              title: Text('Device notifications'),
-              subtitle: Text(
-                'On iPhone, add Manzini Family to your Home Screen and open it from there.',
-              ),
-            ),
-          ListTile(
-            leading: const Icon(Icons.lock_outline),
-            title: const Text('Change password'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => _PasswordPage(family: widget.family),
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     ),
   );
 }
@@ -518,6 +415,7 @@ class _CalendarPageState extends State<CalendarPage> {
   late Future<List<Json>> events = widget.family.events(month);
   late int revision = widget.family.calendarRevision;
   bool busy = false;
+  int? day;
 
   @override
   void didUpdateWidget(covariant CalendarPage oldWidget) {
@@ -530,6 +428,7 @@ class _CalendarPageState extends State<CalendarPage> {
 
   void _month(int by) => setState(() {
     month = DateTime(month.year, month.month + by);
+    day = null;
     events = widget.family.events(month);
   });
 
@@ -547,7 +446,9 @@ class _CalendarPageState extends State<CalendarPage> {
     if (busy) return;
     final picked = await showDatePicker(
       context: context,
-      initialDate: month.year == now.year && month.month == now.month
+      initialDate: day != null
+          ? DateTime(month.year, month.month, day!)
+          : month.year == now.year && month.month == now.month
           ? now
           : month,
       firstDate: DateTime(1900),
@@ -564,6 +465,7 @@ class _CalendarPageState extends State<CalendarPage> {
       await widget.family.addEvent(picked, title);
       if (!mounted) return;
       month = DateTime(picked.year, picked.month);
+      day = picked.day;
       await _reload();
     } catch (_) {
       if (mounted) _notice(context, 'Could not save the event. Try again.');
@@ -605,105 +507,270 @@ class _CalendarPageState extends State<CalendarPage> {
   @override
   Widget build(BuildContext context) {
     final dates = MaterialLocalizations.of(context);
-    return RefreshIndicator(
-      onRefresh: _reload,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          const PageHeading(
-            'Family calendar',
-            'Plan gatherings and keep important dates together.',
-          ),
-          const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.icon(
-              onPressed: busy ? null : _create,
-              icon: const Icon(Icons.add),
-              label: const Text('Add event'),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Previous month',
-                  onPressed: month.isAfter(DateTime(1900))
-                      ? () => _month(-1)
-                      : null,
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Expanded(
-                  child: Text(
-                    dates.formatMonthYear(month),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
+    final first = DateUtils.firstDayOffset(month.year, month.month, dates);
+    final days = DateUtils.getDaysInMonth(month.year, month.month);
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: RefreshIndicator(
+          onRefresh: _reload,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 16),
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: PageHeading(
+                      'Family calendar',
+                      'Birthdays and family plans.',
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Next month',
-                  onPressed: month.isBefore(DateTime(2200))
-                      ? () => _month(1)
-                      : null,
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
-            ),
-          ),
-          FutureBuilder(
-            future: events,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const LinearProgressIndicator();
-              }
-              if (snapshot.hasError) {
-                return ListTile(
-                  title: const Text('Could not load events.'),
-                  trailing: TextButton(
-                    onPressed: _reload,
-                    child: const Text('Retry'),
+                  FilledButton.icon(
+                    onPressed: busy ? null : _create,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add event'),
                   ),
-                );
-              }
-              final rows = snapshot.data ?? const [];
-              if (rows.isEmpty) {
-                return const ListTile(
-                  title: Text('No family events this month.'),
-                );
-              }
-              final me = widget.family.me;
-              return Column(
-                children: [
-                  for (final event in rows)
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.event_outlined),
-                        title: Text(event['title'] as String),
-                        subtitle: Text(
-                          dates.formatFullDate(
-                            DateTime.parse(event['event_day'] as String),
+                ],
+              ),
+              const SizedBox(height: 14),
+              FutureBuilder(
+                future: events,
+                builder: (context, snapshot) {
+                  final rows = snapshot.data ?? const <Json>[];
+                  final datesWithEvents = {
+                    for (final event in rows)
+                      DateTime.parse(event['event_day'] as String).day,
+                  };
+                  final visible = day == null
+                      ? rows
+                      : rows
+                            .where(
+                              (event) =>
+                                  DateTime.parse(
+                                    event['event_day'] as String,
+                                  ).day ==
+                                  day,
+                            )
+                            .toList();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(10, 5, 10, 12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: edge),
+                          gradient: const LinearGradient(
+                            colors: [
+                              paper,
+                              Color(0xfff2eafb),
+                              Color(0xffedf8f2),
+                            ],
                           ),
                         ),
-                        trailing:
-                            me?.id == event['member_id'] ||
-                                me?.canInvite == true
-                            ? IconButton(
-                                tooltip: 'Remove event',
-                                onPressed: busy ? null : () => _remove(event),
-                                icon: const Icon(Icons.delete_outline),
-                              )
-                            : null,
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Previous month',
+                                  onPressed:
+                                      month.year > 1900 || month.month > 1
+                                      ? () => _month(-1)
+                                      : null,
+                                  icon: const Icon(Icons.chevron_left),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    dates.formatMonthYear(month),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Next month',
+                                  onPressed: month.year < 2200
+                                      ? () => _month(1)
+                                      : null,
+                                  icon: const Icon(Icons.chevron_right),
+                                ),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                for (var i = 0; i < 7; i++)
+                                  Expanded(
+                                    child: Text(
+                                      dates.narrowWeekdays[(i +
+                                              dates.firstDayOfWeekIndex) %
+                                          7],
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: muted,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            for (
+                              var week = 0;
+                              week < (first + days + 6) ~/ 7;
+                              week++
+                            )
+                              Row(
+                                children: [
+                                  for (var col = 0; col < 7; col++)
+                                    Expanded(
+                                      child: _dayCell(
+                                        week * 7 + col - first + 1,
+                                        days,
+                                        datesWithEvents,
+                                        dates,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
-              );
-            },
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              day == null
+                                  ? 'This month'
+                                  : dates.formatMediumDate(
+                                      DateTime(month.year, month.month, day!),
+                                    ),
+                              style: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          if (day != null)
+                            TextButton(
+                              onPressed: () => setState(() => day = null),
+                              child: const Text('Show all'),
+                            ),
+                        ],
+                      ),
+                      if (snapshot.connectionState != ConnectionState.done)
+                        const LinearProgressIndicator()
+                      else if (snapshot.hasError)
+                        ListTile(
+                          title: const Text('Could not load events.'),
+                          trailing: TextButton(
+                            onPressed: _reload,
+                            child: const Text('Retry'),
+                          ),
+                        )
+                      else if (visible.isEmpty)
+                        const Card(
+                          child: ListTile(
+                            leading: Icon(Icons.event_available_outlined),
+                            title: Text('No family events planned.'),
+                          ),
+                        )
+                      else
+                        for (final event in visible) _eventTile(event, dates),
+                    ],
+                  );
+                },
+              ),
+            ],
           ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dayCell(
+    int number,
+    int count,
+    Set<int> populated,
+    MaterialLocalizations dates,
+  ) {
+    if (number < 1 || number > count) return const SizedBox(height: 40);
+    final date = DateTime(month.year, month.month, number);
+    final active = day == number;
+    final today = DateUtils.isSameDay(now, date);
+    return SizedBox(
+      height: 41,
+      child: IconButton(
+        tooltip: dates.formatFullDate(date),
+        isSelected: active,
+        onPressed: () => setState(() => day = number),
+        style: IconButton.styleFrom(
+          padding: EdgeInsets.zero,
+          backgroundColor: active
+              ? accent
+              : today
+              ? lavenderTint
+              : null,
+        ),
+        icon: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$number',
+              style: TextStyle(
+                color: active ? paper : ink,
+                fontWeight: today || active ? FontWeight.w800 : FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 1),
+            Container(
+              width: 4,
+              height: 4,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: populated.contains(number)
+                    ? active
+                          ? paper
+                          : accent
+                    : Colors.transparent,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _eventTile(Json event, MaterialLocalizations dates) {
+    final birthday = event['birthday'] == true;
+    final me = widget.family.me;
+    return Card(
+      color: paper,
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: birthday ? lavenderTint : mint,
+          foregroundColor: accent,
+          child: Icon(birthday ? Icons.cake_outlined : Icons.event_outlined),
+        ),
+        title: Text(
+          event['title'] as String,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        subtitle: Text(
+          dates.formatFullDate(DateTime.parse(event['event_day'] as String)),
+        ),
+        trailing:
+            !birthday && (me?.id == event['member_id'] || me?.canInvite == true)
+            ? IconButton(
+                tooltip: 'Remove event',
+                onPressed: busy ? null : () => _remove(event),
+                icon: const Icon(Icons.delete_outline),
+              )
+            : null,
       ),
     );
   }
