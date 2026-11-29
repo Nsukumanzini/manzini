@@ -295,9 +295,16 @@ class _EntryState extends State<Entry> {
                     decoration: _decoration(
                       registering ? 'Nickname' : 'Name or nickname',
                       Icons.person_outline_rounded,
-                      hint: registering ? 'Malum Ntsako or mama lunghi' : null,
                     ),
                   ),
+                  if (registering)
+                    const Padding(
+                      padding: EdgeInsets.only(left: 4, top: 5),
+                      child: Text(
+                        'For example, Malum Ntsako or mama lunghi',
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   if (registering) ...[
                     _BirthdayField(
@@ -323,7 +330,6 @@ class _EntryState extends State<Entry> {
                         _decoration(
                           'Password',
                           Icons.lock_outline_rounded,
-                          hint: registering ? 'At least 8 characters' : null,
                         ).copyWith(
                           suffixIcon: IconButton(
                             tooltip: reveal ? 'Hide password' : 'Show password',
@@ -337,6 +343,14 @@ class _EntryState extends State<Entry> {
                           ),
                         ),
                   ),
+                  if (registering)
+                    const Padding(
+                      padding: EdgeInsets.only(left: 4, top: 5),
+                      child: Text(
+                        'Use at least 8 characters',
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -388,19 +402,17 @@ class _EntryState extends State<Entry> {
   }
 }
 
-InputDecoration _decoration(String label, IconData icon, {String? hint}) =>
-    InputDecoration(
-      labelText: label,
-      hintText: hint,
-      counterText: '',
-      fillColor: const Color(0xfff7f4fb),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 15),
-      prefixIcon: Icon(icon, size: 20, color: muted),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: edge),
-      ),
-    );
+InputDecoration _decoration(String label, IconData icon) => InputDecoration(
+  labelText: label,
+  counterText: '',
+  fillColor: const Color(0xfff7f4fb),
+  contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 15),
+  prefixIcon: Icon(icon, size: 20, color: muted),
+  enabledBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(13),
+    borderSide: const BorderSide(color: edge),
+  ),
+);
 
 class _EntryTabs extends StatelessWidget {
   const _EntryTabs({required this.registering, required this.onChange});

@@ -40,7 +40,11 @@ class _BrowserTextFieldState extends State<_BrowserTextField> {
   TextEditingController get _controller => _field.controller!;
   bool get _multiline => _field.maxLines != 1;
   bool get _passwordField =>
-      _field.autofillHints?.contains(AutofillHints.password) ?? false;
+      _field.autofillHints?.any(
+        (hint) =>
+            hint == AutofillHints.password || hint == AutofillHints.newPassword,
+      ) ??
+      false;
 
   String get _value => _editor!.getProperty<JSString>('value'.toJS).toDart;
 
@@ -176,6 +180,7 @@ class _BrowserTextFieldState extends State<_BrowserTextField> {
         switch (_field.autofillHints?.firstOrNull) {
           AutofillHints.username => 'username',
           AutofillHints.password => 'current-password',
+          AutofillHints.newPassword => 'new-password',
           _ => 'off',
         },
       )
