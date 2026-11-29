@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'android_device_push.dart';
 import 'browser_push.dart';
@@ -175,6 +176,7 @@ class Family extends ChangeNotifier {
   bool _refreshAgain = false;
   bool _disposed = false;
   bool ready = false;
+  bool offline = false;
   String? syncError;
   Member? me;
   List<Member> accounts = [];
@@ -388,6 +390,46 @@ class Family extends ChangeNotifier {
       _client!.storage.from('family-memorial');
 
   bool get configured => _url.isNotEmpty && _publishableKey.isNotEmpty;
+
+  String _offlineKey(String collection, [String scope = '']) {
+    final user = _client?.auth.currentUser?.id;
+    return 'manzini-offline-v1:${user ?? 'signed-out'}:$collection:$scope';
+  }
+
+  Future<void> _saveOffline(
+    String collection,
+    Object value, [
+    String scope = '',
+  ]) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(
+        _offlineKey(collection, scope),
+        jsonEncode(value),
+      );
+    } catch (_) {
+      // Keep a failed local cache write from breaking a successful network sync.
+    }
+  }
+
+  Future<List<Json>?> _readOffline(
+    String collection, [
+    String scope = '',
+  ]) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final saved = preferences.getString(_offlineKey(collection, scope));
+      if (saved == null) return null;
+      final decoded = jsonDecode(saved);
+      if (decoded is! List) return null;
+      return decoded
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> initialize() async {
     try {
@@ -688,26 +730,39 @@ class Family extends ChangeNotifier {
 
   Future<List<Json>> events(DateTime date) async {
     final start = calendarDate(DateTime(date.year, date.month));
-    final results = await Future.wait<List<Json>>([
-      _client!
-          .from('family_events')
-          .select()
-          .gte('event_day', start)
-          .lt('event_day', calendarDate(DateTime(date.year, date.month + 1)))
-          .order('event_day')
-          .order('id')
-          .timeout(const Duration(seconds: 8)),
-      _client!
-          .rpc<List<dynamic>>(
-            'family_birthdays_in_month',
-            params: {'month_start': start},
-          )
-          .timeout(const Duration(seconds: 8))
-          .then((rows) => rows.cast<Json>()),
-    ]);
-    return [...results[0], ...results[1]]..sort(
-      (a, b) => (a['event_day'] as String).compareTo(b['event_day'] as String),
-    );
+    try {
+      final results = await Future.wait<List<Json>>([
+        _client!
+            .from('family_events')
+            .select()
+            .gte('event_day', start)
+            .lt('event_day', calendarDate(DateTime(date.year, date.month + 1)))
+            .order('event_day')
+            .order('id')
+            .timeout(const Duration(seconds: 8)),
+        _client!
+            .rpc<List<dynamic>>(
+              'family_birthdays_in_month',
+              params: {'month_start': start},
+            )
+            .timeout(const Duration(seconds: 8))
+            .then((rows) => rows.cast<Json>()),
+      ]);
+      final combined = [...results[0], ...results[1]]
+        ..sort(
+          (a, b) =>
+              (a['event_day'] as String).compareTo(b['event_day'] as String),
+        );
+      unawaited(_saveOffline('events', combined, start));
+      return combined;
+    } catch (_) {
+      final cached = await _readOffline('events', start);
+      if (cached != null) {
+        offline = true;
+        return cached;
+      }
+      rethrow;
+    }
   }
 
   Future<void> loadNotices() async {
@@ -729,10 +784,17 @@ class Family extends ChangeNotifier {
           .timeout(const Duration(seconds: 8));
       if (me?.id == member) {
         notices = matches.map(FamilyNotice.fromJson).toList();
+        unawaited(_saveOffline('notices', matches));
+        offline = false;
         _notify();
       }
     } catch (_) {
-      // The next realtime or periodic refresh retries.
+      final cached = await _readOffline('notices');
+      if (me?.id == member && cached != null) {
+        notices = cached.map(FamilyNotice.fromJson).toList();
+        offline = true;
+        _notify();
+      }
     } finally {
       _noticesLoading = false;
       if (_noticesAgain) {
@@ -978,6 +1040,7 @@ class Family extends ChangeNotifier {
           .order('id')
           .timeout(const Duration(seconds: 8));
       if (client.auth.currentUser?.id != userId) return;
+      unawaited(_saveOffline('roster', rows));
       final roster = rows.map(Member.fromJson).toList();
       final wasSignedIn = me != null;
       me = roster
@@ -1004,9 +1067,18 @@ class Family extends ChangeNotifier {
         _signImages(roster.map((member) => member.avatarPath).nonNulls),
       );
     } catch (_) {
-      if (client?.auth.currentUser?.id == userId && me == null) {
-        syncError =
-            'Could not load your profile. Check your connection and sign in again.';
+      if (client?.auth.currentUser?.id == userId) {
+        final cached = await _readOffline('roster');
+        if (cached != null) {
+          accounts = cached.map(Member.fromJson).toList();
+          me = accounts
+              .where((member) => member.userId == userId && !member.disabled)
+              .firstOrNull;
+          offline = true;
+        }
+        if (me == null) {
+          syncError = 'Connect to the internet once to load your family space.';
+        }
       }
     } finally {
       _rosterLoading = false;
@@ -1049,6 +1121,8 @@ class Family extends ChangeNotifier {
         return;
       }
       _chatLoaded = true;
+      offline = false;
+      unawaited(_saveOffline('messages', rows, chatStream));
       final snapshot = rows.reversed.map(Message.fromJson);
       if (sendVersion == _sendVersion) {
         messages = snapshot.toList();
@@ -1058,7 +1132,15 @@ class Family extends ChangeNotifier {
       syncError = null;
     } catch (_) {
       if (client?.auth.currentUser?.id == userId) {
-        syncError = 'Could not sync the conversation. Retrying…';
+        final cached = await _readOffline('messages', chatStream);
+        if (cached != null) {
+          messages = cached.reversed.map(Message.fromJson).toList();
+          _chatLoaded = true;
+          offline = true;
+          syncError = 'Offline. Showing saved messages.';
+        } else {
+          syncError = 'Could not sync the conversation. Retrying…';
+        }
       }
     } finally {
       _refreshing = false;
@@ -1090,6 +1172,7 @@ class Family extends ChangeNotifier {
           .limit(_pageSize)
           .timeout(const Duration(seconds: 10));
       if (client.auth.currentUser?.id != userId) return;
+      unawaited(_saveOffline('gallery', rows));
       final incoming = rows
           .map(FamilyPhoto.fromJson)
           .where((photo) => !_deletedPhotos.contains(photo.id))
@@ -1112,7 +1195,15 @@ class Family extends ChangeNotifier {
       await _signImages(photos.expand((photo) => photo.paths));
     } catch (_) {
       if (client?.auth.currentUser?.id == userId) {
-        galleryError = 'Could not load photos. Try again.';
+        final cached = await _readOffline('gallery');
+        if (cached != null) {
+          photos = cached.map(FamilyPhoto.fromJson).toList();
+          morePhotos = false;
+          offline = true;
+          galleryError = null;
+        } else {
+          galleryError = 'Could not load photos. Try again.';
+        }
       }
     } finally {
       galleryLoading = false;
@@ -1213,6 +1304,21 @@ class Family extends ChangeNotifier {
         unawaited(loadMemorial());
       }
       if (error is ApiFailure) rethrow;
+      if (error is PostgrestException && error.code == '23514') {
+        throw const ApiFailure(
+          'The memorial rejected the photo filename. Try choosing the photo again.',
+        );
+      }
+      if (error is PostgrestException && error.code == '42501') {
+        throw const ApiFailure(
+          'Organizer access is required to add memorial photos.',
+        );
+      }
+      if (error is StorageException && error.statusCode == '413') {
+        throw const ApiFailure(
+          'Choose memorial photos smaller than 12 MB each.',
+        );
+      }
       throw ApiFailure(
         submitted && error is! PostgrestException
             ? 'Could not confirm the upload. Check the memorial before retrying.'

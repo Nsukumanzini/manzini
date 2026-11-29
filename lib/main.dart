@@ -844,6 +844,17 @@ class _FamilySpaceState extends State<FamilySpace> {
                       ),
                     ],
                   ),
+                  if (family.offline)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, bottom: 2),
+                      child: LiquidChatSurface(
+                        child: const ListTile(
+                          dense: true,
+                          leading: Icon(Icons.cloud_off_rounded, color: muted),
+                          title: Text('Offline · showing saved family data'),
+                        ),
+                      ),
+                    ),
                   if (devicePrompt &&
                       MediaQuery.viewInsetsOf(context).bottom == 0)
                     Padding(
