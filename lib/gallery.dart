@@ -350,6 +350,62 @@ class _MemorialCardState extends State<_MemorialCard> {
   Widget build(BuildContext context) {
     final family = widget.family;
     final path = paths.isEmpty ? null : paths[position];
+    if (path == null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: AspectRatio(
+          aspectRatio: 2.8,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: [Color(0xffe1d1f0), Color(0xff6a4b89), ink],
+                  ),
+                ),
+              ),
+              const Positioned(
+                top: 34,
+                right: 26,
+                child: Row(
+                  children: [
+                    Text('🕊️', style: TextStyle(fontSize: 28)),
+                    SizedBox(width: 8),
+                    Text('🕊️', style: TextStyle(fontSize: 22)),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 18,
+                right: 18,
+                bottom: 18,
+                child: Text(
+                  family.memorialError ?? 'In loving memory',
+                  style: const TextStyle(
+                    color: paper,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              if (family.memorialError != null)
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  child: IconButton.filledTonal(
+                    tooltip: 'Retry memorial photos',
+                    onPressed: family.loadMemorial,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     if (paths.length > 1) {
       final next = family.imageUrl(paths[(position + 1) % paths.length]);
       if (next != null && next != primedImage) {
@@ -407,6 +463,14 @@ class _MemorialCardState extends State<_MemorialCard> {
                     size: 56,
                   ),
                 ),
+              const Positioned(
+                top: 10,
+                left: 14,
+                child: ColorFiltered(
+                  colorFilter: ColorFilter.mode(Colors.white, BlendMode.srcIn),
+                  child: Text('🕊️  🕊️', style: TextStyle(fontSize: 22)),
+                ),
+              ),
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -433,15 +497,8 @@ class _MemorialCardState extends State<_MemorialCard> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Text(
-                      path != null
-                          ? 'Lizzy'
-                          : family.memorialError ??
-                                (family.memorialLoading
-                                    ? 'Loading Lizzy’s photos…'
-                                    : 'Lizzy’s photos will appear here.'),
-                      style: const TextStyle(color: paper),
-                    ),
+                    if (path != null)
+                      const Text('Lizzy', style: TextStyle(color: paper)),
                   ],
                 ),
               ),
@@ -635,30 +692,21 @@ class _PhotoCardState extends State<PhotoCard> {
               ],
             ),
           ),
-          AspectRatio(
-            aspectRatio: 4 / 3,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                PageView.builder(
-                  itemCount: paths.length,
-                  onPageChanged: (i) => setState(() => selected = i),
-                  itemBuilder: (_, i) => InkWell(
-                    onTap: () => widget.onOpen(i),
-                    child: NetworkPhoto(url: widget.family.imageUrl(paths[i])),
-                  ),
-                ),
-                if (paths.length > 1)
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: _ImageCount(index: selected, count: paths.length),
-                  ),
-              ],
+          if (photo.caption.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 1, 14, 12),
+              child: Text(
+                photo.caption,
+                style: const TextStyle(fontSize: 15, height: 1.4),
+              ),
             ),
+          _PhotoCollage(
+            family: widget.family,
+            paths: paths,
+            onOpen: widget.onOpen,
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(5, 3, 7, 0),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
             child: Row(
               children: [
                 IconButton(
@@ -671,6 +719,11 @@ class _PhotoCardState extends State<PhotoCard> {
                     color: liked ? const Color(0xffba386b) : ink,
                   ),
                 ),
+                if (photo.reactions.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Text('${photo.reactions.length}'),
+                  ),
                 IconButton(
                   tooltip: 'Photo comments',
                   onPressed: () => Navigator.of(context).push<void>(
@@ -683,6 +736,11 @@ class _PhotoCardState extends State<PhotoCard> {
                   ),
                   icon: const Icon(Icons.mode_comment_outlined),
                 ),
+                if (photo.commentCount > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2),
+                    child: Text('${photo.commentCount}'),
+                  ),
                 const Spacer(),
                 IconButton(
                   tooltip: 'Download image',
@@ -693,38 +751,103 @@ class _PhotoCardState extends State<PhotoCard> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (photo.reactions.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      photo.reactions.length == 1
-                          ? '1 like'
-                          : '${photo.reactions.length} likes',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                if (photo.caption.isNotEmpty)
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '${photo.author} ',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        TextSpan(text: photo.caption),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
         ],
       ),
+    );
+  }
+}
+
+class _PhotoCollage extends StatelessWidget {
+  const _PhotoCollage({
+    required this.family,
+    required this.paths,
+    required this.onOpen,
+  });
+
+  final Family family;
+  final List<String> paths;
+  final ValueChanged<int> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = paths.length.clamp(1, 4);
+    Widget tile(int index) => InkWell(
+      onTap: () => onOpen(index),
+      child: Semantics(
+        label: 'Open photo ${index + 1}',
+        button: true,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            NetworkPhoto(url: family.imageUrl(paths[index])),
+            if (paths.length > 4 && index == 3)
+              Material(
+                color: const Color(0x990b0911),
+                child: Center(
+                  child: TextButton(
+                    onPressed: () => onOpen(0),
+                    style: TextButton.styleFrom(foregroundColor: paper),
+                    child: Text('View all  ${paths.length} photos'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (shown == 1) {
+      return AspectRatio(aspectRatio: 4 / 3, child: tile(0));
+    }
+    return AspectRatio(
+      aspectRatio: 1,
+      child: shown == 2
+          ? Row(
+              children: [
+                Expanded(child: tile(0)),
+                const SizedBox(width: 3),
+                Expanded(child: tile(1)),
+              ],
+            )
+          : shown == 3
+          ? Row(
+              children: [
+                Expanded(flex: 2, child: tile(0)),
+                const SizedBox(width: 3),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Expanded(child: tile(1)),
+                      const SizedBox(height: 3),
+                      Expanded(child: tile(2)),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Expanded(child: tile(0)),
+                      const SizedBox(width: 3),
+                      Expanded(child: tile(1)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Expanded(child: tile(2)),
+                      const SizedBox(width: 3),
+                      Expanded(child: tile(3)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

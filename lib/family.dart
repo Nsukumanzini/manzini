@@ -44,6 +44,7 @@ class FamilyPhoto {
       memberId = json['member_id'] as int? ?? 0,
       caption = json['caption'] as String? ?? '',
       extraPaths = (json['extra_paths'] as List? ?? const []).cast<String>(),
+      commentCount = json['comment_count'] as int? ?? 0,
       author = (json['family_members'] as Json)['name'] as String,
       reactions = (json['family_photo_reactions'] as List? ?? const [])
           .map((row) => (row as Json)['member_id'] as int)
@@ -55,6 +56,7 @@ class FamilyPhoto {
   final int memberId;
   final String caption;
   final List<String> extraPaths;
+  final int commentCount;
   List<String> get paths => [path, ...extraPaths];
   final String author;
   final DateTime createdAt;
@@ -161,7 +163,7 @@ class Family extends ChangeNotifier {
   static const _memberFields =
       'id, user_id, name, can_invite, avatar_path, disabled_at';
   static const _photoFields =
-      'id, member_id, object_path, caption, extra_paths, created_at, family_members!family_photos_member_id_fkey!inner(name), family_photo_reactions(member_id)';
+      'id, member_id, object_path, caption, extra_paths, comment_count, created_at, family_members!family_photos_member_id_fkey!inner(name), family_photo_reactions(member_id)';
   static const _pageSize = 30;
 
   SupabaseClient? _client;
