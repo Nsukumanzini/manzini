@@ -33,7 +33,9 @@ Deno.serve(async (request) => {
   const registering = intent === "register";
   const signingUp = intent === "sign_up" || registering;
   const invalid = () => json(401, {
-    error: signingUp
+    error: registering
+      ? "This registration link is expired or has already been used. Ask your family organizer for a new link."
+      : signingUp
       ? "That invitation could not be used. If you already registered, choose Log in."
       : "That name or password does not match.",
   });
@@ -45,13 +47,13 @@ Deno.serve(async (request) => {
   const invitation = registering && typeof input.invitation === "string" ? input.invitation.trim() : password;
   const birthday = input?.birthday;
   if (registering && (name.length > 60 || password.length < 8
-      || !/^[a-f0-9]{48}$/i.test(invitation)
       || typeof birthday !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(birthday)
       || birthday < "1900-01-01" || birthday > new Date().toISOString().slice(0, 10)
       || Number.isNaN(Date.parse(birthday))
       || new Date(birthday).toISOString().slice(0, 10) !== birthday)) {
-    return json(400, { error: "Enter a nickname, valid birth date, invitation code, and password of at least 8 characters." });
+    return json(400, { error: "Enter a nickname, a valid birth date, and a password of at least 8 characters." });
   }
+  if (registering && !/^[a-f0-9]{48}$/i.test(invitation)) return invalid();
   const headers = (key: string) => ({
     apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json",
   });

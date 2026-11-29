@@ -16,7 +16,7 @@ class InvitePage extends StatefulWidget {
 
 class _InvitePageState extends State<InvitePage> {
   final name = TextEditingController();
-  String? code;
+  String? link;
   String? error;
   bool busy = false;
   bool copied = false;
@@ -28,8 +28,15 @@ class _InvitePageState extends State<InvitePage> {
       error = null;
     });
     try {
-      final password = await widget.family.issueInvite(name.text);
-      if (mounted) setState(() => code = password);
+      const baseUrl = String.fromEnvironment(
+        'FAMILY_WEB_URL',
+        defaultValue: 'https://manzini-family.vercel.app/',
+      );
+      final invite = await widget.family.issueInvite(name.text);
+      final registrationUrl = Uri.parse(
+        baseUrl.isEmpty ? 'https://manzini-family.vercel.app/' : baseUrl,
+      ).replace(fragment: 'join=$invite');
+      if (mounted) setState(() => link = registrationUrl.toString());
     } on ApiFailure catch (failure) {
       if (mounted) setState(() => error = failure.message);
     } finally {
@@ -38,21 +45,14 @@ class _InvitePageState extends State<InvitePage> {
   }
 
   Future<void> copy() async {
-    const url = String.fromEnvironment('FAMILY_WEB_URL');
-    final destination = url.isEmpty
-        ? 'Open Manzini Family.'
-        : 'Open Manzini Family at $url.';
+    final registrationUrl = link;
+    if (registrationUrl == null) return;
     try {
-      await Clipboard.setData(
-        ClipboardData(
-          text:
-              '$destination Choose Register and set your nickname and password.\nInvitation code: $code',
-        ),
-      );
+      await Clipboard.setData(ClipboardData(text: registrationUrl));
       if (mounted) setState(() => copied = true);
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Select the code above to copy it manually.');
+        setState(() => error = 'Select the link above to copy it manually.');
       }
     }
   }
@@ -65,11 +65,13 @@ class _InvitePageState extends State<InvitePage> {
 
   @override
   Widget build(BuildContext context) {
-    final password = code;
+    final registrationUrl = link;
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          password == null ? 'Add a family member' : 'Invitation ready',
+          registrationUrl == null
+              ? 'Add a family member'
+              : 'Registration link ready',
         ),
         backgroundColor: paper,
       ),
@@ -83,7 +85,7 @@ class _InvitePageState extends State<InvitePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (password == null) ...[
+                  if (registrationUrl == null) ...[
                     AppTextField(
                       controller: name,
                       readOnly: busy,
@@ -98,16 +100,16 @@ class _InvitePageState extends State<InvitePage> {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Enter who you’re inviting. A new code replaces any unused invitation for this name.',
+                      'Enter who you’re inviting. A new link replaces any unused link for this name.',
                       style: TextStyle(color: muted),
                     ),
                   ] else ...[
                     Text(
-                      'Share this invitation code privately with ${name.text.trim()}. They have seven days to register.',
+                      'Share this registration link privately with ${name.text.trim()}. It can be used once and expires in seven days.',
                     ),
                     const SizedBox(height: 12),
                     SelectableText(
-                      password,
+                      registrationUrl,
                       style: const TextStyle(fontFamily: 'monospace'),
                     ),
                   ],
@@ -128,18 +130,20 @@ class _InvitePageState extends State<InvitePage> {
                     children: [
                       TextButton(
                         onPressed: () => Navigator.pop(context),
-                        child: Text(password == null ? 'Cancel' : 'Done'),
+                        child: Text(
+                          registrationUrl == null ? 'Cancel' : 'Done',
+                        ),
                       ),
-                      if (password == null)
+                      if (registrationUrl == null)
                         FilledButton(
                           onPressed: busy ? null : issue,
-                          child: Text(busy ? 'Creating…' : 'Create invitation'),
+                          child: Text(busy ? 'Creating…' : 'Create link'),
                         )
                       else
                         FilledButton.icon(
                           onPressed: copy,
                           icon: const Icon(Icons.copy_rounded),
-                          label: Text(copied ? 'Copied' : 'Copy invitation'),
+                          label: Text(copied ? 'Copied' : 'Copy link'),
                         ),
                     ],
                   ),
