@@ -1,31 +1,36 @@
 self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()));
 
 self.addEventListener('push', (event) => {
-  let kind;
+  let notification;
   try {
-    kind = event.data?.json().kind;
+    notification = event.data?.json();
   } catch (_) {
     return;
   }
-  if (kind !== 'gallery' && kind !== 'chats') return;
+  const kind = notification?.kind;
+  if (!['gallery', 'chats', 'comments', 'calendar'].includes(kind)) return;
+  const destination = new URL('./', self.registration.scope);
+  destination.searchParams.set('open', kind === 'comments' ? 'gallery' : kind);
+  if (Number.isSafeInteger(notification.peer)) destination.searchParams.set('peer', notification.peer);
+  if (Number.isSafeInteger(notification.photo)) destination.searchParams.set('photo', notification.photo);
+  const fallback = kind === 'gallery' ? 'A new photo is in the family gallery.' : 'You have new family activity.';
   event.waitUntil(self.registration.showNotification('Manzini Family', {
-    body: kind === 'gallery' ? 'A new photo is in the family gallery.' : 'You have a new family message.',
-    tag: kind,
+    body: notification.body || fallback,
+    tag: `family-${kind}-${notification.id ?? 'latest'}`,
     icon: new URL('icons/Icon-192.png', self.registration.scope).href,
-    data: { kind },
+    data: { address: destination.href },
   }));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL('./', self.registration.scope);
-  target.searchParams.set('open', event.notification.data.kind);
+  const destination = new URL(event.notification.data?.address ?? self.registration.scope);
   event.waitUntil((async () => {
     for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
-      if (new URL(client.url).origin !== target.origin) continue;
-      await client.navigate(target.href);
-      return client.focus();
+      if (new URL(client.url).origin !== destination.origin) continue;
+      const opened = await client.navigate(destination.href);
+      if (opened) return opened.focus();
     }
-    return self.clients.openWindow(target.href);
+    return self.clients.openWindow(destination.href);
   })());
 });

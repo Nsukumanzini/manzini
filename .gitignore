@@ -56,3 +56,5 @@ __pycache__/
 .vercel/
 supabase/.temp/
 .env*
+
+/android/app/google-services.json

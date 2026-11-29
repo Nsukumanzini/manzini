@@ -9,6 +9,15 @@
     return registration.pushManager.getSubscription();
   }
 
+  // Refresh an existing worker without waiting for it during startup.
+  if (supported()) {
+    navigator.serviceWorker.getRegistration(document.baseURI).then((registration) => {
+      if (registration?.active?.scriptURL.endsWith('/family-push-worker.js')) {
+        return registration.update();
+      }
+    }).catch(() => {});
+  }
+
   window.familyPushSupported = supported;
   window.familyPushEndpoint = async () => (await getSubscription())?.endpoint ?? null;
   window.familyPushUnsubscribe = async () => (await getSubscription())?.unsubscribe();

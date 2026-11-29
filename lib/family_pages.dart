@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
+import 'android_device_push.dart';
 import 'browser_push.dart';
 import 'family.dart';
 import 'gallery.dart';
@@ -65,12 +66,13 @@ class ActivityPage extends StatelessWidget {
             for (final entry in family.activity.entries)
               ListTile(
                 leading: Icon(
-                  entry.key == 'gallery'
+                  entry.key == 'gallery' || entry.key == 'comments'
                       ? Icons.photo_outlined
                       : Icons.chat_outlined,
                 ),
                 title: Text(switch (entry.key) {
                   'gallery' => 'New photos',
+                  'comments' => 'New photo comments',
                   'family' => 'Family chat',
                   _ =>
                     family.accounts
@@ -187,19 +189,20 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   bool saving = false;
   bool pushBusy = false;
-  late Future<bool> pushEnabled = widget.family.browserPushEnabled();
+  late final Future<bool> androidAvailable = androidDevicePushSupported();
+  late Future<bool> pushEnabled = widget.family.devicePushEnabled();
 
   Future<void> _deviceAlerts(bool enabled) async {
     if (pushBusy) return;
     setState(() => pushBusy = true);
     try {
       if (enabled) {
-        await widget.family.enableBrowserPush();
+        await widget.family.enableDevicePush();
       } else {
-        await widget.family.disableBrowserPush();
+        await widget.family.disableDevicePush();
       }
       if (mounted) {
-        setState(() => pushEnabled = widget.family.browserPushEnabled());
+        setState(() => pushEnabled = widget.family.devicePushEnabled());
       }
     } catch (error) {
       if (mounted) {
@@ -226,6 +229,24 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Widget deviceSwitch() => FutureBuilder(
+    future: pushEnabled,
+    builder: (context, state) => SwitchListTile(
+      secondary: const Icon(Icons.notifications_active_outlined),
+      title: const Text('Device notifications'),
+      subtitle: const Text(
+        'Receive messages, gallery activity, and the daily calendar at 8:00 AM South Africa time.',
+      ),
+      value: state.data ?? false,
+      onChanged:
+          pushBusy ||
+              state.connectionState != ConnectionState.done ||
+              widget.family.me == null
+          ? null
+          : _deviceAlerts,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Settings')),
@@ -238,28 +259,24 @@ class _SettingsPageState extends State<SettingsPage> {
             secondary: const Icon(Icons.notifications_outlined),
             title: const Text('In-app notifications'),
             subtitle: const Text(
-              'Show an alert for new messages and photos while the app is open.',
+              'Show alerts for new messages, photos, and comments while the app is open.',
             ),
             value: widget.family.showAlerts,
             onChanged: saving || widget.family.me == null ? null : _alerts,
           ),
-          if (browserPushSupported)
+          if (browserPushSupported) deviceSwitch(),
+          if (isAndroidApp)
             FutureBuilder(
-              future: pushEnabled,
-              builder: (context, state) => SwitchListTile(
-                secondary: const Icon(Icons.notifications_active_outlined),
-                title: const Text('Device notifications'),
-                subtitle: const Text(
-                  'Receive messages and photo alerts when the app is closed.',
-                ),
-                value: state.data ?? false,
-                onChanged:
-                    pushBusy ||
-                        state.connectionState != ConnectionState.done ||
-                        widget.family.me == null
-                    ? null
-                    : _deviceAlerts,
-              ),
+              future: androidAvailable,
+              builder: (context, state) => state.data == true
+                  ? deviceSwitch()
+                  : const ListTile(
+                      leading: Icon(Icons.notifications_active_outlined),
+                      title: Text('Device notifications'),
+                      subtitle: Text(
+                        'This Android installation needs Firebase setup. The web app supports device alerts.',
+                      ),
+                    ),
             ),
           if (kIsWeb && !browserPushSupported)
             const ListTile(

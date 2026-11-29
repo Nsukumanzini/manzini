@@ -1,4 +1,21 @@
 import webPush from "npm:web-push@3.6.7";
+import { firebaseAccessToken, sendAndroid, type FirebaseAccount } from "./firebase.ts";
+
+type Payload = { kind: string; id: number; photo?: number; peer?: number; eventCount?: number };
+
+function description(payload: Payload) {
+  switch (payload.kind) {
+    case "gallery": return "A new photo is in the family gallery.";
+    case "comments": return "There’s a new comment on a family photo.";
+    case "calendar": {
+      const count = payload.eventCount ?? 0;
+      if (count === 0) return "There are no family events today.";
+      if (count === 1) return "You have 1 family event today.";
+      return `You have ${count} family events today.`;
+    }
+    default: return payload.peer ? "You have a new direct message." : "There’s a new message in the family chat.";
+  }
+}
 
 type Subscription = {
   endpoint: string;
@@ -52,21 +69,27 @@ Deno.serve(async (request) => {
     const raw = await request.text();
     if (raw.length > 512) return new Response(null, { status: 400 });
     const { kind, entry } = JSON.parse(raw);
-    if (!["chats", "gallery"].includes(kind) || !Number.isSafeInteger(entry) || entry < 1) {
+    if (!["chats", "gallery", "comments", "calendar"].includes(kind) || !Number.isSafeInteger(entry) || entry < 1) {
       return new Response(null, { status: 400 });
     }
     const delivery = await rpc("family_push_delivery", { kind, entry });
     if (!delivery.ok) return new Response(null, { status: 503 });
-    const { keys, subscriptions } = await delivery.json();
+    const { keys, subscriptions, android, payload } = await delivery.json();
     if (!matchesSecret(secret, keys?.family_push_webhook)) {
       return new Response(null, { status: 403 });
     }
-    await Promise.allSettled((subscriptions as Subscription[])
+    if (!payload) return new Response(null, { status: 204 });
+    const push = payload as Payload;
+    const data = { ...push, body: description(push) };
+    const browserSends = Promise.allSettled((subscriptions as Subscription[])
       .filter((subscription) => isPushService(subscription.endpoint))
       .map(async (subscription) => {
         try {
-          await webPush.sendNotification(subscription, JSON.stringify({ kind }), {
-            TTL: 3600, timeout: 8000, topic: kind, urgency: "normal",
+          await webPush.sendNotification(subscription, JSON.stringify(data), {
+            TTL: kind === "calendar" ? 64800 : 86400,
+            timeout: 8000,
+            topic: `family-${kind}-${entry}`,
+            urgency: "high",
             vapidDetails: {
               subject: "https://manzini-family.vercel.app",
               publicKey: keys.family_push_public, privateKey: keys.family_push_private,
@@ -83,6 +106,27 @@ Deno.serve(async (request) => {
           }
         }
       }));
+    const androidSends = (async () => {
+      if (!(android as string[])?.length || !keys.family_firebase_service_account) return;
+      try {
+        const account = JSON.parse(keys.family_firebase_service_account) as FirebaseAccount;
+        const token = await firebaseAccessToken(account);
+        const androidData = Object.fromEntries(Object.entries(push).map(([key, value]) => [key, String(value)]));
+        const notification = { title: "Manzini Family", body: data.body };
+        await Promise.allSettled((android as string[]).map(async (address) => {
+          try {
+            if (await sendAndroid(account, token, address, notification, androidData) === "expired") {
+              await rpc("family_remove_android_push", { address });
+            }
+          } catch {
+            console.warn("Family Android push was rejected.");
+          }
+        }));
+      } catch {
+        console.warn("Family Android push authorization failed.");
+      }
+    })();
+    await Promise.all([browserSends, androidSends]);
     return new Response(null, { status: 204 });
   } catch {
     return new Response(null, { status: 503 });

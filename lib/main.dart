@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 // The SDK Material library keeps this app compatible across Flutter 3.x.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'android_device_push.dart';
 import 'entry.dart';
 import 'family.dart';
 import 'family_pages.dart';
@@ -318,16 +320,79 @@ class _FamilySpaceState extends State<FamilySpace> {
   @override
   void initState() {
     super.initState();
-    if (Uri.base.queryParameters['open'] == 'chats') {
-      selected = Destination.chats;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.family.openChat();
-      });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(openPushDestination(Uri.base.queryParameters));
+      if (isAndroidApp) {
+        listenForAndroidNotifications(
+          (data) => unawaited(openPushDestination(data)),
+        );
+        unawaited(openInitialAndroidNotification());
+      }
+    });
+  }
+
+  Future<void> openInitialAndroidNotification() async {
+    try {
+      final destination = await launchNotification();
+      if (destination != null && mounted) {
+        await openPushDestination(destination);
+      }
+    } catch (_) {
+      // The notification can be absent on an ordinary app launch.
+    }
+  }
+
+  Future<void> openPushDestination(Map<String, String> data) async {
+    switch (data['open']) {
+      case 'chats':
+        final peerId = int.tryParse(data['peer'] ?? '');
+        final peer = widget.family.accounts
+            .where((entry) => entry.id == peerId)
+            .firstOrNull;
+        openConversation(peer);
+      case 'calendar':
+        go(Destination.calendar);
+      case 'gallery':
+        go(Destination.gallery);
+        final photoId = int.tryParse(data['photo'] ?? '');
+        if (photoId != null) await openPhotoComments(photoId);
+    }
+  }
+
+  Future<void> openPhotoComments(int photoId) async {
+    try {
+      final photo = await widget.family.photoById(photoId);
+      if (mounted && photo != null) {
+        openPage(PhotoCommentsPage(family: widget.family, photo: photo));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not open the photo. Try again from the gallery.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> openCommentActivity() async {
+    go(Destination.gallery);
+    final entry = widget.family.activity['comments'];
+    if (entry == null) return;
+    try {
+      final photoId = await widget.family.commentPhotoId(entry.latest);
+      if (mounted && photoId != null) await openPhotoComments(photoId);
+    } catch (_) {
+      // Keep the gallery available when the comment no longer exists.
     }
   }
 
   int badge(Destination destination) => switch (destination) {
-    Destination.gallery => widget.family.unread('gallery'),
+    Destination.gallery => widget.family.galleryUnread,
     Destination.chats => widget.family.chatUnread,
     Destination.more => widget.family.unreadTotal,
     Destination.calendar => 0,
@@ -386,34 +451,40 @@ class _FamilySpaceState extends State<FamilySpace> {
 
       var newChat = false;
       var newPhoto = false;
+      var newComment = false;
       for (final entry in family.activity.entries) {
         final previous = latestActivity[entry.key] ?? 0;
         if (entry.value.latest <= previous) continue;
         latestActivity[entry.key] = entry.value.latest;
         if (entry.key == 'gallery') {
           newPhoto |= !visible || selected != Destination.gallery;
+        } else if (entry.key == 'comments') {
+          newComment = true;
         } else {
           newChat |= entry.key != watching;
         }
       }
       final alert = activityStarted && family.showAlerts && visible;
       activityStarted = true;
-      if (alert && (newChat || newPhoto)) {
+      if (alert && (newChat || newPhoto || newComment)) {
         final messenger = ScaffoldMessenger.of(context);
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              newChat && newPhoto
-                  ? 'New family messages and photos'
+              newChat && (newPhoto || newComment)
+                  ? 'New messages and gallery activity'
                   : newChat
                   ? 'New family message'
+                  : newComment
+                  ? 'New comment on a family photo'
                   : 'New photo in the family gallery',
             ),
             action: SnackBarAction(
               label: 'Open',
-              onPressed: () =>
-                  newChat ? showActivity() : go(Destination.gallery),
+              onPressed: () => newChat || newComment
+                  ? showActivity()
+                  : go(Destination.gallery),
             ),
           ),
         );
@@ -425,6 +496,10 @@ class _FamilySpaceState extends State<FamilySpace> {
     ActivityPage(
       family: widget.family,
       onOpen: (stream) {
+        if (stream == 'comments') {
+          unawaited(openCommentActivity());
+          return;
+        }
         if (stream == 'gallery') {
           go(Destination.gallery);
           return;
@@ -517,6 +592,7 @@ class _FamilySpaceState extends State<FamilySpace> {
 
   @override
   void dispose() {
+    listenForAndroidNotifications(null);
     draft.dispose();
     super.dispose();
   }
@@ -639,47 +715,18 @@ class _FamilySpaceState extends State<FamilySpace> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Center(
-                                    child: SegmentedButton<bool>(
-                                      segments: [
-                                        ButtonSegment(
-                                          value: false,
-                                          label: const Text('Family'),
-                                          icon: family.unread('family') == 0
-                                              ? const Icon(
-                                                  Icons.groups_outlined,
-                                                )
-                                              : Badge.count(
-                                                  count: family.unread(
-                                                    'family',
-                                                  ),
-                                                  child: const Icon(
-                                                    Icons.groups_outlined,
-                                                  ),
-                                                ),
-                                        ),
-                                        ButtonSegment(
-                                          value: true,
-                                          label: const Text('Chat'),
-                                          icon:
-                                              family.chatUnread ==
-                                                  family.unread('family')
-                                              ? const Icon(
-                                                  Icons.chat_bubble_outline,
-                                                )
-                                              : Badge.count(
-                                                  count:
-                                                      family.chatUnread -
-                                                      family.unread('family'),
-                                                  child: const Icon(
-                                                    Icons.chat_bubble_outline,
-                                                  ),
-                                                ),
-                                        ),
-                                      ],
-                                      selected: {directTab},
-                                      showSelectedIcon: false,
-                                      onSelectionChanged: (value) =>
-                                          changeChatTab(value.first),
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 490,
+                                      ),
+                                      child: ChatModeSelector(
+                                        direct: directTab,
+                                        familyUnread: family.unread('family'),
+                                        directUnread:
+                                            family.chatUnread -
+                                            family.unread('family'),
+                                        onChanged: changeChatTab,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(height: 8),
@@ -905,26 +952,42 @@ class DirectoryView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
     children: [
-      const Text(
-        'Your family',
-        style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800),
-      ),
-      Text(
-        '${family.members.length} family members',
-        style: const TextStyle(color: muted),
-      ),
+      if (onChat == null)
+        PageHeading('Your family', '${family.members.length} family members')
+      else
+        LiquidChatSurface(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                const _ChatEmblem(icon: Icons.chat_bubble_outline_rounded),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: PageHeading(
+                    'Direct messages',
+                    'Choose a family member to chat privately.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       const SizedBox(height: 18),
       if (onChat != null && family.members.length <= 1)
-        const Text(
-          'Direct conversations appear here when other family members register.',
+        const Glass(
+          child: Text(
+            'Direct conversations appear here when other family members register.',
+          ),
         ),
       for (final member in family.members.where(
         (member) => onChat == null || member.id != family.me?.id,
       )) ...[
-        Glass(
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+        LiquidChatSurface(
           child: ListTile(
-            contentPadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 5,
+            ),
             leading: Avatar(
               member: member,
               url: family.imageUrl(member.avatarPath),
@@ -939,7 +1002,10 @@ class DirectoryView extends StatelessWidget {
                 : Badge.count(
                     count: family.unread('direct:${member.id}'),
                     isLabelVisible: family.unread('direct:${member.id}') > 0,
-                    child: const Icon(Icons.chat_bubble_outline),
+                    child: const Icon(
+                      Icons.arrow_forward_rounded,
+                      color: accent,
+                    ),
                   ),
             onTap: onChat == null ? null : () => onChat!(member),
           ),
@@ -976,20 +1042,15 @@ class ChatView extends StatelessWidget {
     final membersById = {
       for (final member in family.accounts) member.id: member,
     };
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: paper,
-        border: Border.all(color: edge),
-        borderRadius: BorderRadius.circular(23),
-      ),
+    return LiquidChatSurface(
       child: Column(
         children: [
-          Padding(
+          FrostedChatBar(
             padding: EdgeInsets.fromLTRB(
-              15,
-              keyboardOpen ? 7 : 14,
-              15,
-              keyboardOpen ? 7 : 14,
+              13,
+              keyboardOpen ? 6 : 14,
+              14,
+              keyboardOpen ? 6 : 14,
             ),
             child: Row(
               children: [
@@ -1005,11 +1066,7 @@ class ChatView extends StatelessWidget {
                     url: family.imageUrl(member.avatarPath),
                   )
                 else
-                  const CircleAvatar(
-                    backgroundColor: lavenderTint,
-                    foregroundColor: accent,
-                    child: Icon(Icons.forum_outlined, size: 21),
-                  ),
+                  const _ChatEmblem(icon: Icons.groups_rounded),
                 const SizedBox(width: 11),
                 Expanded(
                   child: Column(
@@ -1031,6 +1088,8 @@ class ChatView extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (peer == null && !keyboardOpen && family.members.isNotEmpty)
+                  _FamilyAvatarStack(family: family),
               ],
             ),
           ),
@@ -1051,9 +1110,34 @@ class ChatView extends StatelessWidget {
                             dimension: 23,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text(
-                            'Say hello to start the conversation.',
-                            style: TextStyle(color: muted),
+                        : Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _ChatEmblem(
+                                  icon: peer == null
+                                      ? Icons.waving_hand_outlined
+                                      : Icons.chat_bubble_outline,
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'Start the conversation',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  peer == null
+                                      ? 'Say hello to the family.'
+                                      : 'Say hello to ${peer!.name}.',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: muted),
+                                ),
+                              ],
+                            ),
                           ),
                   )
                 : ListView.builder(
@@ -1113,7 +1197,7 @@ class ChatView extends StatelessWidget {
                   ),
           ),
           const Divider(height: 1, color: edge),
-          Padding(
+          FrostedChatBar(
             padding: const EdgeInsets.all(10),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -1236,7 +1320,25 @@ class MessageBubble extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 480),
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
               decoration: BoxDecoration(
-                color: mine ? lavenderTint : const Color(0xfff4f1f7),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: mine
+                      ? const [Color(0xff7858b3), Color(0xff5b388c)]
+                      : const [Color(0xfaffffff), Color(0xdaf5f1fa)],
+                ),
+                border: Border.all(
+                  color: mine
+                      ? const Color(0x60ffffff)
+                      : const Color(0xffe7dff0),
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x12654c81),
+                    blurRadius: 12,
+                    offset: Offset(0, 4),
+                  ),
+                ],
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(!mine && groupStart ? 4 : 14),
                   topRight: Radius.circular(mine && groupStart ? 4 : 14),
@@ -1250,29 +1352,39 @@ class MessageBubble extends StatelessWidget {
                   if (groupStart) ...[
                     Text(
                       mine ? 'You' : message.author,
-                      style: const TextStyle(
-                        color: accent,
+                      style: TextStyle(
+                        color: mine ? const Color(0xfff9ecff) : accent,
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 3),
                   ],
-                  Text(message.body, style: const TextStyle(height: 1.35)),
+                  Text(
+                    message.body,
+                    style: TextStyle(height: 1.35, color: mine ? paper : ink),
+                  ),
                   const SizedBox(height: 4),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         time,
-                        style: const TextStyle(color: muted, fontSize: 11),
+                        style: TextStyle(
+                          color: mine ? const Color(0xfff5eafe) : muted,
+                          fontSize: 11,
+                        ),
                       ),
                       if (mine)
                         const Padding(
                           padding: EdgeInsets.only(left: 4),
                           child: Tooltip(
                             message: 'Sent',
-                            child: Icon(Icons.check, size: 13, color: accent),
+                            child: Icon(
+                              Icons.check,
+                              size: 13,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                     ],
@@ -1282,6 +1394,181 @@ class MessageBubble extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class LiquidChatSurface extends StatelessWidget {
+  const LiquidChatSurface({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(25),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x165c397d),
+          blurRadius: 25,
+          offset: Offset(0, 8),
+        ),
+      ],
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(25),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xffe5d9ee)),
+          borderRadius: BorderRadius.circular(25),
+        ),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xfffcfaff), Color(0xffeee5fa), Color(0xffeef8f3)],
+              stops: [0, .58, 1],
+            ),
+          ),
+          child: Material(color: Colors.transparent, child: child),
+        ),
+      ),
+    ),
+  );
+}
+
+class FrostedChatBar extends StatelessWidget {
+  const FrostedChatBar({super.key, required this.padding, required this.child});
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xdefFFFFF), Color(0x9efcf8ff)],
+          ),
+        ),
+        child: Padding(padding: padding, child: child),
+      ),
+    ),
+  );
+}
+
+class ChatModeSelector extends StatelessWidget {
+  const ChatModeSelector({
+    super.key,
+    required this.direct,
+    required this.familyUnread,
+    required this.directUnread,
+    required this.onChanged,
+  });
+  final bool direct;
+  final int familyUnread;
+  final int directUnread;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => LiquidChatSurface(
+    child: Padding(
+      padding: const EdgeInsets.all(5),
+      child: Row(
+        children: [
+          for (final directOption in [false, true]) ...[
+            if (directOption) const SizedBox(width: 4),
+            Expanded(
+              child: Semantics(
+                selected: direct == directOption,
+                child: TextButton.icon(
+                  onPressed: () => onChanged(directOption),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    backgroundColor: direct == directOption
+                        ? const Color(0xfaffffff)
+                        : Colors.transparent,
+                    foregroundColor: direct == directOption ? accent : muted,
+                    elevation: direct == directOption ? 2 : 0,
+                    shadowColor: const Color(0x3a80609f),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(19),
+                    ),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  icon: Badge.count(
+                    count: directOption ? directUnread : familyUnread,
+                    isLabelVisible:
+                        (directOption ? directUnread : familyUnread) != 0,
+                    child: Icon(
+                      directOption
+                          ? Icons.chat_bubble_outline_rounded
+                          : Icons.groups_outlined,
+                    ),
+                  ),
+                  label: Text(directOption ? 'Chat' : 'Family'),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _ChatEmblem extends StatelessWidget {
+  const _ChatEmblem({required this.icon});
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xffe5d6f7)),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xfffcf8ff), Color(0xffe5d5f7)],
+      ),
+    ),
+    child: SizedBox.square(
+      dimension: 46,
+      child: Icon(icon, color: accent, size: 24),
+    ),
+  );
+}
+
+class _FamilyAvatarStack extends StatelessWidget {
+  const _FamilyAvatarStack({required this.family});
+  final Family family;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = family.members.take(3).toList(growable: false);
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: 32.0 + (preview.length - 1) * 18,
+        height: 34,
+        child: Stack(
+          children: [
+            for (var i = 0; i < preview.length; i++)
+              Positioned(
+                right: i * 18,
+                child: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: paper,
+                  child: Avatar(
+                    member: preview[i],
+                    size: 28,
+                    url: family.imageUrl(preview[i].avatarPath),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -15,6 +15,23 @@ serves the web app.
   nickname, date of birth, and password. A profile photo is optional.
   Anyone with the URL can register as a regular member.
 
+## Notifications
+
+Enable **More → Settings → Device notifications** in a supported browser. On
+iPhone, add the web app to the Home Screen and open it from there before enabling
+alerts. The app sends alerts for family and direct chat messages, new gallery
+photos, and photo comments. The shared calendar summary is scheduled every day
+at 8:00 AM South Africa time, including days with no events.
+
+For an installed Android build, register `com.manzinifamily.manzini` in a
+Firebase project and put its Android app configuration at
+`android/app/google-services.json` before building. Enable the Firebase Cloud
+Messaging API and add a service account with permission to send messages as the
+`family_firebase_service_account` secret in Supabase Vault. Store the full
+service-account JSON in Vault and keep it out of the app and repository. Build
+and distribute the updated Android app, then enable **Device notifications**
+from the app settings.
+
 ## Run locally
 
 Use Flutter 3.50.1 and run `flutter pub get`.
@@ -32,7 +49,7 @@ flutter run -d chrome \
 ## Deploy or rebuild
 
 Apply the migrations with `supabase db push`, then deploy the `family-login`
-and `family-join` Edge Functions. The name-based entry point validates
+and `family-push` Edge Functions. The name-based entry point validates
 passwords with Supabase Auth. Gallery images and avatars are served using
 short-lived signed URLs from the private `family-photos` bucket.
 

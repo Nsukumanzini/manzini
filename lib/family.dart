@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'android_device_push.dart';
 import 'browser_push.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -51,6 +52,19 @@ class FamilyPhoto {
   final String author;
   final DateTime createdAt;
   final Set<int> reactions;
+}
+
+class PhotoComment {
+  PhotoComment.fromJson(Json row)
+    : id = row['id'] as int,
+      author = (row['family_members'] as Json)['name'] as String,
+      body = row['body'] as String,
+      createdAt = DateTime.parse(row['created_at'] as String);
+
+  final int id;
+  final String author;
+  final String body;
+  final DateTime createdAt;
 }
 
 class Message {
@@ -121,10 +135,14 @@ class Family extends ChangeNotifier {
   String get chatStream =>
       chatPeer == null ? 'family' : 'direct:${chatPeer!.id}';
   int unread(String stream) => activity[stream]?.count ?? 0;
+  int commentsRevision = 0;
+  int get galleryUnread => unread('gallery') + unread('comments');
   int get chatUnread => activity.entries
-      .where((entry) => entry.key != 'gallery')
+      .where(
+        (entry) => entry.key == 'family' || entry.key.startsWith('direct:'),
+      )
       .fold(0, (total, entry) => total + entry.value.count);
-  int get unreadTotal => chatUnread + unread('gallery');
+  int get unreadTotal => chatUnread + galleryUnread;
 
   void finishWelcome() {
     welcoming = false;
@@ -144,6 +162,87 @@ class Family extends ChangeNotifier {
       _notify();
     } catch (_) {
       throw const ApiFailure('Could not save notification settings.');
+    }
+  }
+
+  String? _androidRegisteredToken;
+
+  Future<bool> devicePushEnabled() async {
+    if (!isAndroidApp) return browserPushEnabled();
+    final token = await androidDeviceToken(
+      me!.userId!,
+    ).timeout(const Duration(seconds: 8));
+    if (token == null) return false;
+    return _client!
+        .rpc<bool>('family_android_push', params: {'address': token})
+        .timeout(const Duration(seconds: 8));
+  }
+
+  Future<void> enableDevicePush() async {
+    if (!isAndroidApp) return enableBrowserPush();
+    final owner = me!.userId!;
+    try {
+      final token = await androidDeviceToken(
+        owner,
+        enable: true,
+      ).timeout(const Duration(seconds: 60));
+      if (token == null) {
+        throw const ApiFailure('Allow notifications in Android settings.');
+      }
+      await _registerAndroidToken(owner, token);
+    } on ApiFailure {
+      rethrow;
+    } catch (_) {
+      try {
+        await disableAndroidDevice();
+      } catch (_) {}
+      throw const ApiFailure('Could not enable Android notifications.');
+    }
+  }
+
+  Future<void> _registerAndroidToken(String owner, String token) async {
+    if (me?.userId != owner || _androidRegisteredToken == token) return;
+    final saved = await _client!
+        .rpc<bool>(
+          'family_android_push',
+          params: {'address': token, 'enabled': true},
+        )
+        .timeout(const Duration(seconds: 8));
+    if (saved && me?.userId == owner) _androidRegisteredToken = token;
+  }
+
+  Future<void> _syncAndroidToken() async {
+    final owner = me?.userId;
+    if (!isAndroidApp || owner == null) return;
+    try {
+      final token = await androidDeviceToken(
+        owner,
+      ).timeout(const Duration(seconds: 5));
+      if (token != null) await _registerAndroidToken(owner, token);
+    } catch (_) {
+      // Retry on the next foreground refresh.
+    }
+  }
+
+  Future<void> disableDevicePush() async {
+    if (!isAndroidApp) return disableBrowserPush();
+    try {
+      final token =
+          _androidRegisteredToken ??
+          await androidDeviceToken(
+            me!.userId!,
+          ).timeout(const Duration(seconds: 6));
+      if (token != null) {
+        await _client!
+            .rpc<bool>(
+              'family_android_push',
+              params: {'address': token, 'enabled': false},
+            )
+            .timeout(const Duration(seconds: 6));
+      }
+    } finally {
+      _androidRegisteredToken = null;
+      await disableAndroidDevice();
     }
   }
 
@@ -341,6 +440,7 @@ class Family extends ChangeNotifier {
     unawaited(loadPhotos());
     await _loadRoster();
     _watch();
+    unawaited(_syncAndroidToken());
     unawaited(_loadNotificationSettings());
     unawaited(loadActivity());
   }
@@ -381,6 +481,16 @@ class Family extends ChangeNotifier {
           callback: (_) => unawaited(loadPhotos()),
         )
         .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'family_photo_comments',
+          callback: (_) {
+            commentsRevision++;
+            _notify();
+            unawaited(loadActivity());
+          },
+        )
+        .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'family_events',
@@ -393,6 +503,7 @@ class Family extends ChangeNotifier {
     _timer = Timer.periodic(const Duration(seconds: 18), (_) {
       unawaited(_loadRoster());
       unawaited(loadPhotos());
+      unawaited(_syncAndroidToken());
       if (_chatOpened) unawaited(refresh());
       unawaited(loadActivity());
     });
@@ -511,6 +622,57 @@ class Family extends ChangeNotifier {
         .delete()
         .eq('id', id)
         .timeout(const Duration(seconds: 8));
+  }
+
+  Future<FamilyPhoto?> photoById(int id) async {
+    final known = photos.where((photo) => photo.id == id).firstOrNull;
+    if (known != null) return known;
+    final row = await _client!
+        .from('family_photos')
+        .select(_photoFields)
+        .eq('id', id)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 8));
+    if (row == null) return null;
+    final photo = FamilyPhoto.fromJson(row);
+    await _signImages([photo.path]);
+    return photo;
+  }
+
+  Future<int?> commentPhotoId(int id) async {
+    final row = await _client!
+        .from('family_photo_comments')
+        .select('photo_id')
+        .eq('id', id)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 8));
+    return row?['photo_id'] as int?;
+  }
+
+  Future<List<PhotoComment>> loadPhotoComments(int photoId) async {
+    final rows = await _client!
+        .from('family_photo_comments')
+        .select(
+          'id, body, created_at, family_members!family_photo_comments_member_id_fkey!inner(name)',
+        )
+        .eq('photo_id', photoId)
+        .order('id', ascending: false)
+        .limit(100)
+        .timeout(const Duration(seconds: 8));
+    return rows.reversed.map(PhotoComment.fromJson).toList();
+  }
+
+  Future<void> postPhotoComment(int photoId, String body) async {
+    try {
+      await _client!
+          .from('family_photo_comments')
+          .insert({'photo_id': photoId, 'member_id': me!.id, 'body': body})
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      throw const ApiFailure(
+        'Could not confirm the comment. Check the conversation before retrying.',
+      );
+    }
   }
 
   Future<void> reactToPhoto(FamilyPhoto photo) async {
@@ -876,7 +1038,7 @@ class Family extends ChangeNotifier {
   Future<void> signOut() async {
     try {
       try {
-        await disableBrowserPush();
+        await disableDevicePush();
       } catch (_) {
         if (browserPushSupported) {
           // Unsubscribe locally if the server could not be reached.
@@ -897,6 +1059,7 @@ class Family extends ChangeNotifier {
     _channel = null;
     if (channel != null) unawaited(_client!.removeChannel(channel));
     me = null;
+    _androidRegisteredToken = null;
     messages = [];
     accounts = [];
     activity = {};

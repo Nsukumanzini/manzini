@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'family.dart';
 import 'palette.dart';
+import 'text_entry.dart';
 
 Future<void> pickFamilyPhoto(Family family, {required bool avatar}) async {
   final bytes = await selectFamilyPhoto(avatar: avatar);
@@ -351,6 +352,20 @@ class _PhotoCardState extends State<PhotoCard> {
             NetworkPhoto(url: address),
             Positioned(
               top: 8,
+              left: 8,
+              child: IconButton.filledTonal(
+                tooltip: 'Photo comments',
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        PhotoCommentsPage(family: widget.family, photo: photo),
+                  ),
+                ),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
+              ),
+            ),
+            Positioned(
+              top: 8,
               right: 8,
               child: Tooltip(
                 message: liked ? 'Remove your heart' : 'Send a heart',
@@ -417,4 +432,236 @@ class NetworkPhoto extends StatelessWidget {
     ),
     null => const Center(child: Icon(Icons.image_outlined, color: muted)),
   };
+}
+
+class PhotoCommentsPage extends StatefulWidget {
+  const PhotoCommentsPage({
+    super.key,
+    required this.family,
+    required this.photo,
+  });
+
+  final Family family;
+  final FamilyPhoto photo;
+
+  @override
+  State<PhotoCommentsPage> createState() => _PhotoCommentsPageState();
+}
+
+class _PhotoCommentsPageState extends State<PhotoCommentsPage> {
+  final draft = TextEditingController();
+  List<PhotoComment> comments = [];
+  bool loading = false;
+  bool sending = false;
+  bool refreshAgain = false;
+  late int revision = widget.family.commentsRevision;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.family.addListener(onFamilyChange);
+    refresh();
+  }
+
+  void onFamilyChange() {
+    if (revision == widget.family.commentsRevision) return;
+    revision = widget.family.commentsRevision;
+    if (loading) {
+      refreshAgain = true;
+    } else {
+      refresh();
+    }
+  }
+
+  Future<void> refresh() async {
+    if (loading) {
+      refreshAgain = true;
+      return;
+    }
+    setState(() => loading = true);
+    try {
+      final result = await widget.family.loadPhotoComments(widget.photo.id);
+      if (!mounted) return;
+      setState(() {
+        comments = result;
+        error = null;
+      });
+      if (result.isNotEmpty) {
+        await widget.family.markRead('comments', result.last.id);
+      }
+    } catch (_) {
+      if (mounted) setState(() => error = 'Could not load comments.');
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+        if (refreshAgain) {
+          refreshAgain = false;
+          refresh();
+        }
+      }
+    }
+  }
+
+  Future<void> send() async {
+    final original = draft.text;
+    final body = original.trim();
+    if (sending || body.isEmpty) return;
+    setState(() => sending = true);
+    try {
+      await widget.family.postPhotoComment(widget.photo.id, body);
+      if (!mounted) return;
+      if (draft.text == original) draft.clear();
+      if (loading) {
+        refreshAgain = true;
+      } else {
+        await refresh();
+      }
+    } on ApiFailure catch (failure) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure.message)));
+      }
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.family.removeListener(onFamilyChange);
+    draft.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final address = widget.family.imageUrl(widget.photo.path);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Photo comments')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              children: [
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: refresh,
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                      children: [
+                        if (address != null)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: SizedBox(
+                              height: 190,
+                              child: NetworkPhoto(
+                                url: address,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            'Shared by ${widget.photo.author}',
+                            style: const TextStyle(
+                              color: muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (loading && comments.isEmpty)
+                          const LinearProgressIndicator(),
+                        if (error case final message?)
+                          ListTile(
+                            title: Text(message),
+                            trailing: TextButton(
+                              onPressed: loading ? null : refresh,
+                              child: const Text('Retry'),
+                            ),
+                          )
+                        else if (!loading && comments.isEmpty)
+                          const ListTile(
+                            title: Text('Be the first to comment.'),
+                          ),
+                        for (final comment in comments)
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            color: paper,
+                            child: ListTile(
+                              title: Text(
+                                comment.author,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(comment.body),
+                              trailing: Text(
+                                MaterialLocalizations.of(
+                                  context,
+                                ).formatShortDate(comment.createdAt.toLocal()),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: muted,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, color: edge),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: AppTextField(
+                          controller: draft,
+                          minLines: 1,
+                          maxLines: 3,
+                          maxLength: 1000,
+                          textCapitalization: TextCapitalization.sentences,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => send(),
+                          decoration: const InputDecoration(
+                            labelText: 'Write a comment',
+                            counterText: '',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ValueListenableBuilder(
+                        valueListenable: draft,
+                        builder: (_, value, _) => IconButton.filled(
+                          tooltip: 'Post comment',
+                          onPressed: sending || value.text.trim().isEmpty
+                              ? null
+                              : send,
+                          icon: sending
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.send_rounded),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
