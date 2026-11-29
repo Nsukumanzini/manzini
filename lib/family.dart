@@ -90,7 +90,7 @@ class Family extends ChangeNotifier {
   static const _memberFields =
       'id, user_id, name, can_invite, avatar_path, disabled_at';
   static const _photoFields =
-      'id, object_path, created_at, family_members!inner(name), family_photo_reactions(member_id)';
+      'id, object_path, created_at, family_members!family_photos_member_id_fkey!inner(name), family_photo_reactions(member_id)';
   static const _pageSize = 30;
 
   SupabaseClient? _client;
