@@ -424,7 +424,7 @@ class _MemorialCardState extends State<_MemorialCard> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 204),
         child: AspectRatio(
-          aspectRatio: path == null ? 2.8 : 1.65,
+          aspectRatio: 1.65,
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -437,32 +437,22 @@ class _MemorialCardState extends State<_MemorialCard> {
                   ),
                 ),
               ),
-              if (path != null)
-                AnimatedSwitcher(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 260),
-                  layoutBuilder: (current, previous) => Stack(
-                    fit: StackFit.expand,
-                    children: [...previous, ?current],
-                  ),
-                  child: SizedBox.expand(
-                    key: ValueKey(path),
-                    child: NetworkPhoto(
-                      url: family.imageUrl(path),
-                      alignment: const Alignment(0, -0.38),
-                    ),
-                  ),
-                )
-              else
-                const Align(
-                  alignment: Alignment(0.75, -0.38),
-                  child: Icon(
-                    Icons.local_florist_outlined,
-                    color: edge,
-                    size: 56,
+              AnimatedSwitcher(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 260),
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [...previous, ?current],
+                ),
+                child: SizedBox.expand(
+                  key: ValueKey(path),
+                  child: NetworkPhoto(
+                    url: family.imageUrl(path),
+                    alignment: const Alignment(0, -0.38),
                   ),
                 ),
+              ),
               const Positioned(
                 top: 10,
                 left: 14,
@@ -497,19 +487,17 @@ class _MemorialCardState extends State<_MemorialCard> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    if (path != null)
-                      const Text('Lizzy', style: TextStyle(color: paper)),
+                    const Text('Lizzy', style: TextStyle(color: paper)),
                   ],
                 ),
               ),
-              if (path != null)
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () => viewPhotos(path),
-                    child: Semantics(label: 'View Lizzy’s memorial photos'),
-                  ),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => viewPhotos(path),
+                  child: Semantics(label: 'View Lizzy’s memorial photos'),
                 ),
+              ),
               if (paths.length > 1)
                 Positioned(
                   top: 9,
@@ -538,16 +526,6 @@ class _MemorialCardState extends State<_MemorialCard> {
                         icon: const Icon(Icons.chevron_right_rounded),
                       ),
                     ],
-                  ),
-                ),
-              if (path == null && family.memorialError != null)
-                Positioned(
-                  top: 8,
-                  right: 10,
-                  child: IconButton.filledTonal(
-                    tooltip: 'Retry memorial photos',
-                    onPressed: family.loadMemorial,
-                    icon: const Icon(Icons.refresh),
                   ),
                 ),
             ],
@@ -1008,26 +986,6 @@ class _GalleryPhotoViewerState extends State<GalleryPhotoViewer> {
               ),
             ),
         ],
-      ),
-    ),
-  );
-}
-
-class _ImageCount extends StatelessWidget {
-  const _ImageCount({required this.index, required this.count});
-  final int index;
-  final int count;
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: const Color(0xb4261d35),
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      child: Text(
-        '${index + 1}/$count',
-        style: const TextStyle(color: paper, fontWeight: FontWeight.w700),
       ),
     ),
   );
