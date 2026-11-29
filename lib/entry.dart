@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+// Keep the shared SDK Material dependency used by the rest of the app.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 

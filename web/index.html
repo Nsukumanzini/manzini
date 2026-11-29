@@ -74,6 +74,12 @@
         window.familyRegistrationInvite = null;
         try { sessionStorage.removeItem(key); } catch (_) {}
       };
+      window.addEventListener('hashchange', (event) => {
+        const target = new URL(event.newURL);
+        if (!new URLSearchParams(target.hash.slice(1)).has('join')) return;
+        history.replaceState(history.state, '', target);
+        location.reload();
+      });
 
       const showRecovery = (message) => {
         if (!splash.isConnected) return;
