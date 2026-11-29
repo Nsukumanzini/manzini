@@ -27,19 +27,30 @@ Deno.serve(async (request) => {
     return json(400, { error: "Enter your name and password." });
   }
   const intent = input?.intent;
-  if (intent != null && intent !== "log_in" && intent !== "sign_up") {
-    return json(400, { error: "Choose Log in or Sign up." });
+  if (intent != null && intent !== "log_in" && intent !== "sign_up" && intent !== "register") {
+    return json(400, { error: "Choose Log in or Register." });
   }
-  const signingUp = intent === "sign_up";
+  const registering = intent === "register";
+  const signingUp = intent === "sign_up" || registering;
   const invalid = () => json(401, {
     error: signingUp
-      ? "That signup name or password could not be used. If you already signed up, choose Log in."
+      ? "That invitation could not be used. If you already registered, choose Log in."
       : "That name or password does not match.",
   });
   const name = typeof input?.name === "string" ? input.name.trim() : "";
   const password = typeof input?.password === "string" ? input.password : "";
   if (!name || name.length > 120 || !password || new TextEncoder().encode(password).length > 72) {
     return invalid();
+  }
+  const invitation = registering && typeof input.invitation === "string" ? input.invitation.trim() : password;
+  const birthday = input?.birthday;
+  if (registering && (name.length > 60 || password.length < 8
+      || !/^[a-f0-9]{48}$/i.test(invitation)
+      || typeof birthday !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(birthday)
+      || birthday < "1900-01-01" || birthday > new Date().toISOString().slice(0, 10)
+      || Number.isNaN(Date.parse(birthday))
+      || new Date(birthday).toISOString().slice(0, 10) !== birthday)) {
+    return json(400, { error: "Enter a nickname, valid birth date, invitation code, and password of at least 8 characters." });
   }
   const headers = (key: string) => ({
     apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json",
@@ -51,11 +62,13 @@ Deno.serve(async (request) => {
     });
 
   try {
-    const target = await post("rest/v1/rpc/family_login_target", adminKey, {
-      login_name: name, login_password: password,
-    });
+    const target = registering
+      ? await post("rest/v1/rpc/family_registration_target", adminKey, { invite_code: invitation, nickname: name })
+      : await post("rest/v1/rpc/family_login_target", adminKey, { login_name: name, login_password: password });
     if (!target.ok) return json(503, { error: "Sign-in is temporarily unavailable." });
-    const [match] = await target.json();
+    const matches = await target.json();
+    if (registering && matches?.name_taken) return json(409, { error: "That nickname is already taken." });
+    const match = registering ? (matches && { email: matches.email, pending: true }) : matches[0];
     // Requests from previous releases did not include an intent.
     const account = match && (intent == null || match.pending === signingUp) ? match : undefined;
     // Use the password endpoint even when the name is unknown to keep error
@@ -63,7 +76,10 @@ Deno.serve(async (request) => {
     const email = account?.email ?? "unknown-account@manzini-family.example.com";
     if (account?.pending) {
       const created = await post("auth/v1/admin/users", adminKey, {
-        email, password, email_confirm: true, user_metadata: { family_invite: password },
+        email, password, email_confirm: true, user_metadata: {
+          family_invite: invitation,
+          ...(registering ? { family_nickname: name, family_birthday: birthday } : {}),
+        },
       });
       if (!created.ok && created.status !== 422 && created.status !== 409) {
         return json(503, { error: "Could not activate this account. Please try again." });

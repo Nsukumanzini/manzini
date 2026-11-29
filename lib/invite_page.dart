@@ -46,15 +46,13 @@ class _InvitePageState extends State<InvitePage> {
       await Clipboard.setData(
         ClipboardData(
           text:
-              '$destination Choose Sign up.\nName: ${name.text.trim()}\nPassword: $code',
+              '$destination Choose Register and set your nickname and password.\nInvitation code: $code',
         ),
       );
       if (mounted) setState(() => copied = true);
     } catch (_) {
       if (mounted) {
-        setState(
-          () => error = 'Select the password above to copy it manually.',
-        );
+        setState(() => error = 'Select the code above to copy it manually.');
       }
     }
   }
@@ -71,7 +69,7 @@ class _InvitePageState extends State<InvitePage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          password == null ? 'Add a family member' : 'Signup details ready',
+          password == null ? 'Add a family member' : 'Invitation ready',
         ),
         backgroundColor: paper,
       ),
@@ -100,12 +98,12 @@ class _InvitePageState extends State<InvitePage> {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Use a unique name. A new password replaces any unused one for this name.',
+                      'Enter who you’re inviting. A new code replaces any unused invitation for this name.',
                       style: TextStyle(color: muted),
                     ),
                   ] else ...[
                     Text(
-                      'Share this password privately with ${name.text.trim()}. They have seven days to sign up.',
+                      'Share this invitation code privately with ${name.text.trim()}. They have seven days to register.',
                     ),
                     const SizedBox(height: 12),
                     SelectableText(

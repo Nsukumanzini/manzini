@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'browser_push.dart';
+
 typedef Json = Map<String, dynamic>;
 
 class Member {
@@ -14,6 +16,7 @@ class Member {
     this.userId,
     this.canInvite = false,
     this.avatarPath,
+    this.disabled = false,
   });
   Member.fromJson(Json json)
     : this(
@@ -22,6 +25,7 @@ class Member {
         userId: json['user_id'] as String,
         canInvite: json['can_invite'] as bool,
         avatarPath: json['avatar_path'] as String?,
+        disabled: json['disabled_at'] != null,
       );
 
   final int id;
@@ -29,6 +33,7 @@ class Member {
   final String? userId;
   final bool canInvite;
   final String? avatarPath;
+  final bool disabled;
 }
 
 class FamilyPhoto {
@@ -36,12 +41,16 @@ class FamilyPhoto {
     : id = json['id'] as int,
       path = json['object_path'] as String,
       author = (json['family_members'] as Json)['name'] as String,
+      reactions = (json['family_photo_reactions'] as List? ?? const [])
+          .map((row) => (row as Json)['member_id'] as int)
+          .toSet(),
       createdAt = DateTime.parse(json['created_at'] as String);
 
   final int id;
   final String path;
   final String author;
   final DateTime createdAt;
+  final Set<int> reactions;
 }
 
 class Message {
@@ -78,9 +87,10 @@ class Family extends ChangeNotifier {
   );
   static const _messageFields =
       'id, member_id, body, sent_at, family_members!inner(name)';
-  static const _memberFields = 'id, user_id, name, can_invite, avatar_path';
+  static const _memberFields =
+      'id, user_id, name, can_invite, avatar_path, disabled_at';
   static const _photoFields =
-      'id, object_path, created_at, family_members!inner(name)';
+      'id, object_path, created_at, family_members!inner(name), family_photo_reactions(member_id)';
   static const _pageSize = 30;
 
   SupabaseClient? _client;
@@ -94,7 +104,134 @@ class Family extends ChangeNotifier {
   bool ready = false;
   String? syncError;
   Member? me;
-  List<Member> members = [];
+  List<Member> accounts = [];
+  List<Member> get members =>
+      accounts.where((member) => !member.disabled).toList();
+  Member? chatPeer;
+  bool welcoming = false;
+  String? welcomeNotice;
+  bool showAlerts = true;
+  bool activityReady = false;
+  bool activityError = false;
+  int calendarRevision = 0;
+  Map<String, ({int count, int latest, int first})> activity = {};
+  final _marking = <String>{};
+  bool _loadingActivity = false;
+  bool _activityAgain = false;
+  String get chatStream =>
+      chatPeer == null ? 'family' : 'direct:${chatPeer!.id}';
+  int unread(String stream) => activity[stream]?.count ?? 0;
+  int get chatUnread => activity.entries
+      .where((entry) => entry.key != 'gallery')
+      .fold(0, (total, entry) => total + entry.value.count);
+  int get unreadTotal => chatUnread + unread('gallery');
+
+  void finishWelcome() {
+    welcoming = false;
+    welcomeNotice = null;
+    _notify();
+  }
+
+  Future<void> setAlerts(bool enabled) async {
+    final member = me!.id;
+    try {
+      await _client!
+          .from('family_notification_settings')
+          .upsert({'member_id': member, 'show_alerts': enabled})
+          .timeout(const Duration(seconds: 8));
+      if (me?.id != member) return;
+      showAlerts = enabled;
+      _notify();
+    } catch (_) {
+      throw const ApiFailure('Could not save notification settings.');
+    }
+  }
+
+  Future<bool> browserPushEnabled() async {
+    if (!browserPushSupported) return false;
+    final address = await browserPushEndpoint().timeout(
+      const Duration(seconds: 5),
+    );
+    if (address == null) return false;
+    return _client!
+        .rpc<bool>('family_push_enabled', params: {'address': address})
+        .timeout(const Duration(seconds: 6));
+  }
+
+  Future<void> enableBrowserPush() async {
+    try {
+      if (!await requestBrowserPushPermission().timeout(
+        const Duration(seconds: 45),
+      )) {
+        throw const ApiFailure(
+          'Allow notifications in your browser or device settings.',
+        );
+      }
+      final key = await _client!
+          .rpc<String?>('family_push_public_key')
+          .timeout(const Duration(seconds: 6));
+      if (key == null) {
+        throw const ApiFailure(
+          'Device notifications are temporarily unavailable.',
+        );
+      }
+      final json =
+          jsonDecode(
+                await subscribeToBrowserPush(
+                  key,
+                ).timeout(const Duration(seconds: 12)),
+              )
+              as Json;
+      final keys = json['keys'] as Json;
+      await _client!
+          .rpc<void>(
+            'family_set_push',
+            params: {
+              'address': json['endpoint'],
+              'browser_key': keys['p256dh'],
+              'browser_auth': keys['auth'],
+            },
+          )
+          .timeout(const Duration(seconds: 6));
+    } on ApiFailure {
+      rethrow;
+    } catch (_) {
+      throw const ApiFailure(
+        'Could not enable device notifications. Try again.',
+      );
+    }
+  }
+
+  Future<void> disableBrowserPush() async {
+    if (!browserPushSupported) return;
+    final address = await browserPushEndpoint().timeout(
+      const Duration(seconds: 5),
+    );
+    if (address == null) return;
+    await _client!
+        .rpc<void>('family_set_push', params: {'address': address})
+        .timeout(const Duration(seconds: 6));
+    await unsubscribeFromBrowserPush().timeout(const Duration(seconds: 5));
+  }
+
+  Future<void> _loadNotificationSettings() async {
+    final member = me?.id;
+    if (member == null) return;
+    try {
+      final row = await _client!
+          .from('family_notification_settings')
+          .select('show_alerts')
+          .eq('member_id', member)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      if (me?.id != member || row == null) return;
+      showAlerts = row['show_alerts'] as bool;
+      _notify();
+    } catch (_) {
+      // Settings remain at their current values while offline.
+    }
+  }
+
   List<Message> messages = [];
   List<FamilyPhoto> photos = [];
   bool galleryLoading = false;
@@ -146,6 +283,9 @@ class Family extends ChangeNotifier {
     String name,
     String password, {
     required bool signUp,
+    String? invitation,
+    DateTime? birthday,
+    Uint8List? avatar,
   }) async {
     final client = _client;
     if (client == null) {
@@ -163,14 +303,26 @@ class Family extends ChangeNotifier {
             body: {
               'name': name.trim(),
               'password': password,
-              'intent': signUp ? 'sign_up' : 'log_in',
+              'intent': signUp ? 'register' : 'log_in',
+              if (signUp) 'invitation': invitation?.trim(),
+              if (birthday != null) 'birthday': calendarDate(birthday),
             },
           )
           .timeout(const Duration(seconds: 20));
       await client.auth.recoverSession(jsonEncode(response.data));
+      welcoming = signUp;
       await _openSession();
       if (me == null) {
+        welcoming = false;
         throw ApiFailure(syncError ?? 'Could not open your family space.');
+      }
+      if (signUp && avatar != null) {
+        try {
+          await uploadPhoto(avatar, avatar: true);
+        } catch (_) {
+          welcomeNotice = 'Add your profile picture again from More → Profile.';
+          _notify();
+        }
       }
     } on FunctionException catch (error) {
       final details = error.details;
@@ -191,6 +343,8 @@ class Family extends ChangeNotifier {
     unawaited(loadPhotos());
     await _loadRoster();
     _watch();
+    unawaited(_loadNotificationSettings());
+    unawaited(loadActivity());
   }
 
   void _watch() {
@@ -210,25 +364,233 @@ class Family extends ChangeNotifier {
           table: 'family_messages',
           callback: (_) {
             if (_chatOpened) unawaited(refresh());
+            unawaited(loadActivity());
           },
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'family_photos',
+          callback: (_) {
+            unawaited(loadPhotos());
+            unawaited(loadActivity());
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'family_photo_reactions',
           callback: (_) => unawaited(loadPhotos()),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'family_events',
+          callback: (_) {
+            calendarRevision++;
+            _notify();
+          },
         )
         .subscribe();
     _timer = Timer.periodic(const Duration(seconds: 18), (_) {
       unawaited(_loadRoster());
       unawaited(loadPhotos());
       if (_chatOpened) unawaited(refresh());
+      unawaited(loadActivity());
     });
   }
 
-  void openChat() {
+  void openChat([Member? peer]) {
+    if (!_chatOpened || chatPeer?.id != peer?.id) {
+      messages = [];
+      _chatLoaded = false;
+      chatLoading = true;
+    }
+    chatPeer = peer;
     _chatOpened = true;
     unawaited(refresh());
+  }
+
+  void closeChat() {
+    _chatOpened = false;
+  }
+
+  Future<void> loadActivity() async {
+    final user = me?.id;
+    if (user == null || _disposed) return;
+    if (_loadingActivity) {
+      _activityAgain = true;
+      return;
+    }
+    _loadingActivity = true;
+    try {
+      final data = await _client!
+          .rpc<Json>('family_activity')
+          .timeout(const Duration(seconds: 10));
+      if (me?.id != user) return;
+      activityReady = true;
+      activityError = false;
+      activity = data.map((key, value) {
+        final row = value as Json;
+        return MapEntry(key, (
+          count: row['count'] as int,
+          latest: row['latest'] as int,
+          first: row['first'] as int,
+        ));
+      });
+      _notify();
+    } catch (_) {
+      if (me?.id == user) {
+        activityError = true;
+        _notify();
+      }
+    } finally {
+      _loadingActivity = false;
+      if (_activityAgain) {
+        _activityAgain = false;
+        unawaited(loadActivity());
+      }
+    }
+  }
+
+  Future<void> markRead(String stream, int displayedId) async {
+    final item = activity[stream];
+    if (item == null || item.latest > displayedId || !_marking.add(stream)) {
+      return;
+    }
+    var saved = false;
+    try {
+      await _client!
+          .rpc<void>(
+            'family_mark_read',
+            params: {'activity': stream, 'last_seen': item.latest},
+          )
+          .timeout(const Duration(seconds: 7));
+      saved = true;
+    } catch (_) {
+      // Keep the badge until the marker has been saved.
+    } finally {
+      _marking.remove(stream);
+      if (saved) unawaited(loadActivity());
+    }
+  }
+
+  Future<DateTime?> birthday() async {
+    final user = me?.id;
+    if (user == null) return null;
+    final row = await _client!
+        .from('family_profiles')
+        .select('birthday')
+        .eq('member_id', user)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 8));
+    return row == null ? null : DateTime.parse(row['birthday'] as String);
+  }
+
+  Future<List<Json>> events(DateTime date) => _client!
+      .from('family_events')
+      .select()
+      .gte('event_day', calendarDate(DateTime(date.year, date.month)))
+      .lt('event_day', calendarDate(DateTime(date.year, date.month + 1)))
+      .order('event_day')
+      .order('id')
+      .timeout(const Duration(seconds: 8));
+
+  Future<void> addEvent(DateTime day, String title) async {
+    await _client!
+        .from('family_events')
+        .insert({
+          'member_id': me!.id,
+          'event_day': calendarDate(day),
+          'title': title,
+        })
+        .timeout(const Duration(seconds: 8));
+  }
+
+  Future<void> removeEvent(int id) async {
+    await _client!
+        .from('family_events')
+        .delete()
+        .eq('id', id)
+        .timeout(const Duration(seconds: 8));
+  }
+
+  Future<void> reactToPhoto(FamilyPhoto photo) async {
+    final member = me!.id;
+    try {
+      final table = _client!.from('family_photo_reactions');
+      if (photo.reactions.contains(member)) {
+        await table
+            .delete()
+            .eq('photo_id', photo.id)
+            .eq('member_id', member)
+            .timeout(const Duration(seconds: 8));
+      } else {
+        await table
+            .upsert({
+              'photo_id': photo.id,
+              'member_id': member,
+            }, ignoreDuplicates: true)
+            .timeout(const Duration(seconds: 8));
+      }
+      final rows = await _client!
+          .from('family_photos')
+          .select(_photoFields)
+          .eq('id', photo.id)
+          .single()
+          .timeout(const Duration(seconds: 8));
+      if (me?.id != member) return;
+      final updated = FamilyPhoto.fromJson(rows);
+      photos = [
+        for (final current in photos)
+          current.id == photo.id ? updated : current,
+      ];
+      _notify();
+    } catch (_) {
+      throw const ApiFailure('Could not update your reaction. Try again.');
+    }
+  }
+
+  Future<String?> manageAccount(Member member, {required bool reset}) async {
+    try {
+      final client = _client!;
+      final result = await client.functions
+          .invoke(
+            'family-manage',
+            headers: {
+              'Authorization':
+                  'Bearer ${client.auth.currentSession!.accessToken}',
+            },
+            body: {'target': member.id, 'action': reset ? 'reset' : 'disable'},
+          )
+          .timeout(const Duration(seconds: 28));
+      unawaited(_loadRoster());
+      return (result.data as Json)['password'] as String?;
+    } on FunctionException catch (error) {
+      final details = error.details;
+      throw ApiFailure(
+        details is Map && details['error'] is String
+            ? details['error'] as String
+            : 'Could not manage this account.',
+      );
+    } catch (_) {
+      throw const ApiFailure('Could not manage this account. Try again.');
+    }
+  }
+
+  Future<void> changePassword(String password) async {
+    if (password.runes.length < 8 || utf8.encode(password).length > 72) {
+      throw const ApiFailure('Choose a password between 8 and 72 characters.');
+    }
+    try {
+      await _client!.auth
+          .updateUser(UserAttributes(password: password))
+          .timeout(const Duration(seconds: 10));
+    } on AuthException catch (error) {
+      throw ApiFailure(error.message);
+    } catch (_) {
+      throw const ApiFailure('Could not update your password. Try again.');
+    }
   }
 
   Future<void> _loadRoster() async {
@@ -245,14 +607,16 @@ class Family extends ChangeNotifier {
       if (client.auth.currentUser?.id != userId) return;
       final roster = rows.map(Member.fromJson).toList();
       final wasSignedIn = me != null;
-      me = roster.where((member) => member.userId == userId).firstOrNull;
+      me = roster
+          .where((member) => member.userId == userId && !member.disabled)
+          .firstOrNull;
       if (me == null) {
         _clear();
         await client.auth.signOut(scope: SignOutScope.local);
         syncError = 'This account does not have access to the family space.';
         return;
       }
-      members = roster;
+      accounts = roster;
       if (!wasSignedIn) syncError = null;
       unawaited(
         _signImages(roster.map((member) => member.avatarPath).nonNulls),
@@ -278,18 +642,30 @@ class Family extends ChangeNotifier {
     }
     _refreshing = true;
     final sendVersion = _sendVersion;
+    final peerId = chatPeer?.id;
+    final myId = me?.id;
+    if (myId == null) {
+      _refreshing = false;
+      return;
+    }
     if (!_chatLoaded) {
       chatLoading = true;
       _notify();
     }
     try {
-      final rows = await client!
-          .from('family_messages')
-          .select(_messageFields)
+      final base = client!.from('family_messages').select(_messageFields);
+      final query = peerId == null
+          ? base.isFilter('recipient_id', null)
+          : base.or(
+              'and(member_id.eq.$myId,recipient_id.eq.$peerId),and(member_id.eq.$peerId,recipient_id.eq.$myId)',
+            );
+      final rows = await query
           .order('id', ascending: false)
           .limit(100)
           .timeout(const Duration(seconds: 10));
-      if (client.auth.currentUser?.id != userId) return;
+      if (client.auth.currentUser?.id != userId || chatPeer?.id != peerId) {
+        return;
+      }
       _chatLoaded = true;
       final snapshot = rows.reversed.map(Message.fromJson);
       if (sendVersion == _sendVersion) {
@@ -304,7 +680,7 @@ class Family extends ChangeNotifier {
       }
     } finally {
       _refreshing = false;
-      chatLoading = false;
+      if (chatPeer?.id == peerId) chatLoading = false;
       _notify();
       if (_refreshAgain) {
         _refreshAgain = false;
@@ -420,8 +796,8 @@ class Family extends ChangeNotifier {
         if (_client?.auth.currentUser?.id == userId) {
           final updated = Member.fromJson(row);
           me = updated;
-          members = [
-            for (final entry in members)
+          accounts = [
+            for (final entry in accounts)
               entry.id == updated.id ? updated : entry,
           ];
           final previous = member.avatarPath;
@@ -474,16 +850,21 @@ class Family extends ChangeNotifier {
   Future<void> send(String body) async {
     final author = me;
     if (author == null) return;
+    final peerId = chatPeer?.id;
     try {
       final message = Message.fromJson(
         await _client!
             .from('family_messages')
-            .insert({'member_id': author.id, 'body': body})
+            .insert({
+              'member_id': author.id,
+              'body': body,
+              'recipient_id': peerId,
+            })
             .select(_messageFields)
             .single()
             .timeout(const Duration(seconds: 12)),
       );
-      if (me?.id != author.id) return;
+      if (me?.id != author.id || chatPeer?.id != peerId) return;
       _sendVersion++;
       _mergeMessages([message]);
       _notify();
@@ -511,6 +892,14 @@ class Family extends ChangeNotifier {
 
   Future<void> signOut() async {
     try {
+      try {
+        await disableBrowserPush();
+      } catch (_) {
+        if (browserPushSupported) {
+          // Unsubscribe locally if the server could not be reached.
+          unawaited(unsubscribeFromBrowserPush().catchError((Object _) {}));
+        }
+      }
       await _client?.auth.signOut(scope: SignOutScope.local);
       _clear();
     } catch (_) {
@@ -526,7 +915,14 @@ class Family extends ChangeNotifier {
     if (channel != null) unawaited(_client!.removeChannel(channel));
     me = null;
     messages = [];
-    members = [];
+    accounts = [];
+    activity = {};
+    activityReady = false;
+    activityError = false;
+    chatPeer = null;
+    welcoming = false;
+    welcomeNotice = null;
+    showAlerts = true;
     photos = [];
     morePhotos = false;
     _chatOpened = false;
@@ -549,3 +945,7 @@ class Family extends ChangeNotifier {
     super.dispose();
   }
 }
+
+String calendarDate(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';

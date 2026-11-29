@@ -7,10 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'family.dart';
+import 'family_pages.dart';
 import 'gallery.dart';
 import 'invite_page.dart';
 import 'palette.dart';
 import 'text_entry.dart';
+import 'welcome.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,10 +30,26 @@ class ManziniApp extends StatefulWidget {
 
 class _ManziniAppState extends State<ManziniApp> {
   final family = Family();
+  final navigator = GlobalKey<NavigatorState>();
+  bool wasSignedIn = false;
+
+  void closeAccountPages() {
+    if (family.me != null) {
+      wasSignedIn = true;
+    } else if (wasSignedIn) {
+      wasSignedIn = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && family.me == null) {
+          navigator.currentState?.popUntil((route) => route.isFirst);
+        }
+      });
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    family.addListener(closeAccountPages);
     unawaited(family.initialize());
   }
 
@@ -44,6 +62,7 @@ class _ManziniAppState extends State<ManziniApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: navigator,
       title: 'Manzini Family',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -85,6 +104,11 @@ class _ManziniAppState extends State<ManziniApp> {
                 ? Stage(
                     key: const ValueKey('entry'),
                     child: Entry(family: family),
+                  )
+                : family.welcoming
+                ? Stage(
+                    key: const ValueKey('welcome'),
+                    child: WelcomePage(family: family),
                   )
                 : Stage(
                     key: const ValueKey('space'),
@@ -266,13 +290,56 @@ class Entry extends StatefulWidget {
 class _EntryState extends State<Entry> {
   final name = TextEditingController();
   final password = TextEditingController();
+  final invitation = TextEditingController();
+  DateTime? birthday;
+  Uint8List? avatar;
+  bool pickingPhoto = false;
+
+  Future<void> chooseBirthday() async {
+    dismissAppKeyboard(context);
+    final now = DateTime.now();
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: birthday ?? DateTime(now.year - 25),
+      firstDate: DateTime(1900),
+      lastDate: now,
+      helpText: 'Choose your date of birth',
+    );
+    if (mounted && selected != null) setState(() => birthday = selected);
+  }
+
+  Future<void> choosePhoto() async {
+    if (pickingPhoto) return;
+    dismissAppKeyboard(context);
+    setState(() => pickingPhoto = true);
+    try {
+      final bytes = await selectFamilyPhoto(avatar: true);
+      if (mounted && bytes != null) setState(() => avatar = bytes);
+    } on ApiFailure catch (failure) {
+      if (mounted) setState(() => error = failure.message);
+    } finally {
+      if (mounted) setState(() => pickingPhoto = false);
+    }
+  }
+
   bool busy = false;
   bool reveal = false;
   bool signUp = false;
   String? error;
 
   Future<void> submit() async {
-    if (busy) return;
+    if (busy || pickingPhoto) return;
+    if (signUp &&
+        (birthday == null ||
+            invitation.text.trim().isEmpty ||
+            password.text.length < 8)) {
+      setState(
+        () => error =
+            'Choose your birth date and enter your invitation code and a password of at least 8 characters.',
+      );
+      return;
+    }
+    dismissAppKeyboard(context);
     setState(() {
       busy = true;
       error = null;
@@ -282,6 +349,9 @@ class _EntryState extends State<Entry> {
         name.text,
         password.text,
         signUp: signUp,
+        invitation: invitation.text,
+        birthday: signUp ? birthday : null,
+        avatar: signUp ? avatar : null,
       );
     } on ApiFailure catch (failure) {
       if (mounted) setState(() => error = failure.message);
@@ -304,6 +374,7 @@ class _EntryState extends State<Entry> {
   void dispose() {
     name.dispose();
     password.dispose();
+    invitation.dispose();
     super.dispose();
   }
 
@@ -324,18 +395,52 @@ class _EntryState extends State<Entry> {
               children: [
                 const Brand(),
                 SizedBox(height: compact ? 12 : 18),
-                SizedBox(
-                  height: compact ? 0 : 105,
-                  child: compact
-                      ? null
-                      : const Image(
-                          image: AssetImage(splashAsset),
-                          excludeFromSemantics: true,
+                if (signUp)
+                  Center(
+                    child: Column(
+                      children: [
+                        IconButton.filledTonal(
+                          tooltip: 'Choose an optional profile photo',
+                          iconSize: 36,
+                          onPressed: busy || pickingPhoto ? null : choosePhoto,
+                          icon: avatar == null
+                              ? const Icon(Icons.add_a_photo_outlined)
+                              : CircleAvatar(
+                                  radius: 32,
+                                  backgroundImage: MemoryImage(avatar!),
+                                ),
                         ),
-                ),
+                        TextButton(
+                          onPressed: busy || pickingPhoto ? null : choosePhoto,
+                          child: Text(
+                            pickingPhoto
+                                ? 'Opening photos…'
+                                : 'Profile photo (optional)',
+                          ),
+                        ),
+                        if (avatar != null)
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => setState(() => avatar = null),
+                            child: const Text('Remove photo'),
+                          ),
+                      ],
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: compact ? 0 : 105,
+                    child: compact
+                        ? null
+                        : const Image(
+                            image: AssetImage(splashAsset),
+                            excludeFromSemantics: true,
+                          ),
+                  ),
                 SizedBox(height: compact ? 0 : 10),
                 Text(
-                  signUp ? 'Create your family account' : 'Welcome back',
+                  signUp ? 'Register' : 'Welcome back',
                   style: const TextStyle(
                     fontSize: 29,
                     fontWeight: FontWeight.w800,
@@ -345,7 +450,7 @@ class _EntryState extends State<Entry> {
                 if (widget.family.configured) ...[
                   Text(
                     signUp
-                        ? 'Enter the name and password your family organizer shared with you.'
+                        ? 'Choose a nickname and password. You’ll need the invitation code from your family organizer.'
                         : 'Log in to your family space.',
                     style: const TextStyle(color: muted),
                   ),
@@ -360,16 +465,48 @@ class _EntryState extends State<Entry> {
                           textCapitalization: TextCapitalization.words,
                           textInputAction: TextInputAction.next,
                           autocorrect: false,
-                          decoration: const InputDecoration(labelText: 'Name'),
+                          decoration: InputDecoration(
+                            labelText: signUp ? 'Nickname' : 'Name or nickname',
+                            hintText: signUp
+                                ? 'Malum Ntsako or mama lunghi'
+                                : null,
+                          ),
                         ),
                         const SizedBox(height: 10),
+                        if (signUp) ...[
+                          OutlinedButton.icon(
+                            onPressed: busy ? null : chooseBirthday,
+                            icon: const Icon(Icons.calendar_today_outlined),
+                            label: Text(
+                              birthday == null
+                                  ? 'Date of birth'
+                                  : 'Date of birth · ${MaterialLocalizations.of(context).formatShortDate(birthday!)}',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          AppTextField(
+                            controller: invitation,
+                            readOnly: busy,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Invitation code',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
                         AppTextField(
                           controller: password,
                           readOnly: busy,
                           obscureText: !reveal,
                           autocorrect: false,
                           enableSuggestions: false,
-                          autofillHints: const [AutofillHints.password],
+                          autofillHints: [
+                            signUp
+                                ? AutofillHints.newPassword
+                                : AutofillHints.password,
+                          ],
                           textInputAction: TextInputAction.done,
                           onSubmitted: (_) => submit(),
                           decoration: InputDecoration(
@@ -405,7 +542,7 @@ class _EntryState extends State<Entry> {
                     onPressed: busy ? null : submit,
                     child: Text(
                       signUp
-                          ? (busy ? 'Creating account…' : 'Sign up')
+                          ? (busy ? 'Registering…' : 'Register')
                           : (busy ? 'Logging in…' : 'Log in'),
                     ),
                   ),
@@ -415,9 +552,33 @@ class _EntryState extends State<Entry> {
                     child: Text(
                       signUp
                           ? 'Already registered? Log in'
-                          : 'New to the family space? Sign up',
+                          : 'New to the family space? Register',
                     ),
                   ),
+                  if (!signUp)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () {
+                              dismissAppKeyboard(context);
+                              showDialog<void>(
+                                context: context,
+                                builder: (dialog) => AlertDialog(
+                                  title: const Text('Forgot password?'),
+                                  content: const Text(
+                                    'Ask your family organizer for a reset. They can give you a new password to log in with.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(dialog),
+                                      child: const Text('Got it'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                      child: const Text('Forgot password?'),
+                    ),
                 ] else
                   const Text(
                     'Connect the family backend to continue.',
@@ -434,8 +595,13 @@ class _EntryState extends State<Entry> {
 
 enum Destination {
   gallery('Gallery', Icons.photo_library_outlined, Icons.photo_library_rounded),
-  chat('Chat', Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded),
-  family('Family', Icons.people_outline_rounded, Icons.people_rounded);
+  calendar(
+    'Calendar',
+    Icons.calendar_month_outlined,
+    Icons.calendar_month_rounded,
+  ),
+  chats('Chats', Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded),
+  more('More', Icons.more_horiz_rounded, Icons.more_horiz_rounded);
 
   const Destination(this.label, this.icon, this.selectedIcon);
   final String label;
@@ -456,29 +622,176 @@ class _FamilySpaceState extends State<FamilySpace> {
   final draft = TextEditingController();
   bool sending = false;
   bool signingOut = false;
-  bool changingPhoto = false;
+  bool directTab = false;
+  Member? directPeer;
+  int? newMessagesFrom;
+  final latestActivity = <String, int>{};
+  bool activityStarted = false;
+  bool checkingActivity = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Uri.base.queryParameters['open'] == 'chats') {
+      selected = Destination.chats;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.family.openChat();
+      });
+    }
+  }
+
+  int badge(Destination destination) => switch (destination) {
+    Destination.gallery => widget.family.unread('gallery'),
+    Destination.chats => widget.family.chatUnread,
+    Destination.more => widget.family.unreadTotal,
+    Destination.calendar => 0,
+  };
+
+  Widget destinationIcon(Destination destination, {bool active = false}) {
+    final icon = Icon(
+      active ? destination.selectedIcon : destination.icon,
+      color: active ? accent : null,
+    );
+    final count = badge(destination);
+    return count == 0 ? icon : Badge.count(count: count, child: icon);
+  }
+
+  String? get visibleChat => selected != Destination.chats
+      ? null
+      : !directTab
+      ? 'family'
+      : directPeer == null
+      ? null
+      : 'direct:${directPeer!.id}';
+
+  void updateVisibleChat() {
+    final family = widget.family;
+    final stream = visibleChat;
+    newMessagesFrom = stream == null ? null : family.activity[stream]?.first;
+    if (stream == null) {
+      family.closeChat();
+    } else {
+      family.openChat(directTab ? directPeer : null);
+    }
+  }
+
+  void syncVisibleActivity() {
+    if (checkingActivity) return;
+    checkingActivity = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      checkingActivity = false;
+      if (!mounted) return;
+      final family = widget.family;
+      if (!family.activityReady) return;
+      final visible =
+          (ModalRoute.of(context)?.isCurrent ?? true) &&
+          (WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed ||
+              WidgetsBinding.instance.lifecycleState == null);
+      final watching = visible ? visibleChat : null;
+      if (visible &&
+          selected == Destination.gallery &&
+          family.photos.isNotEmpty) {
+        unawaited(family.markRead('gallery', family.photos.first.id));
+      }
+      if (watching != null && family.messages.isNotEmpty) {
+        unawaited(family.markRead(watching, family.messages.last.id));
+      }
+
+      var newChat = false;
+      var newPhoto = false;
+      for (final entry in family.activity.entries) {
+        final previous = latestActivity[entry.key] ?? 0;
+        if (entry.value.latest <= previous) continue;
+        latestActivity[entry.key] = entry.value.latest;
+        if (entry.key == 'gallery') {
+          newPhoto |= !visible || selected != Destination.gallery;
+        } else {
+          newChat |= entry.key != watching;
+        }
+      }
+      final alert = activityStarted && family.showAlerts && visible;
+      activityStarted = true;
+      if (alert && (newChat || newPhoto)) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              newChat && newPhoto
+                  ? 'New family messages and photos'
+                  : newChat
+                  ? 'New family message'
+                  : 'New photo in the family gallery',
+            ),
+            action: SnackBarAction(
+              label: 'Open',
+              onPressed: () =>
+                  newChat ? showActivity() : go(Destination.gallery),
+            ),
+          ),
+        );
+      }
+    });
+  }
+
+  void showActivity() => openPage(
+    ActivityPage(
+      family: widget.family,
+      onOpen: (stream) {
+        if (stream == 'gallery') {
+          go(Destination.gallery);
+          return;
+        }
+        final family = widget.family;
+        final peer = stream == 'family'
+            ? null
+            : family.accounts
+                  .where((member) => 'direct:${member.id}' == stream)
+                  .firstOrNull;
+        openConversation(peer);
+      },
+    ),
+  );
+
+  void openPage(Widget page) {
+    dismissAppKeyboard(context);
+    Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => page)).then((_) {
+      if (mounted) syncVisibleActivity();
+    });
+  }
+
+  void openConversation(Member? peer) {
+    dismissAppKeyboard(context);
+    setState(() {
+      if (widget.family.chatPeer?.id != peer?.id) draft.clear();
+      selected = Destination.chats;
+      directTab = peer != null;
+      directPeer = peer;
+      updateVisibleChat();
+    });
+  }
+
+  void changeChatTab(bool direct) {
+    if (directTab == direct) return;
+    dismissAppKeyboard(context);
+    setState(() {
+      draft.clear();
+      directTab = direct;
+      if (direct) directPeer = null;
+      updateVisibleChat();
+    });
+  }
 
   void go(Destination destination) {
     if (destination == selected) return;
     dismissAppKeyboard(context);
-    if (destination == Destination.chat) widget.family.openChat();
-    setState(() => selected = destination);
-  }
-
-  Future<void> changeProfilePhoto() async {
-    if (changingPhoto) return;
-    setState(() => changingPhoto = true);
-    try {
-      await pickFamilyPhoto(widget.family, avatar: true);
-    } on ApiFailure catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
-      }
-    } finally {
-      if (mounted) setState(() => changingPhoto = false);
-    }
+    setState(() {
+      selected = destination;
+      updateVisibleChat();
+    });
   }
 
   Future<void> send() async {
@@ -527,6 +840,7 @@ class _FamilySpaceState extends State<FamilySpace> {
     final family = widget.family;
     final me = family.me;
     if (me == null) return const SizedBox.shrink();
+    syncVisibleActivity();
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
@@ -554,34 +868,22 @@ class _FamilySpaceState extends State<FamilySpace> {
                           ),
                         ),
                       ),
-                      PopupMenuButton<String>(
-                        enabled: !signingOut,
-                        tooltip: 'Account',
-                        onSelected: (action) {
-                          if (action == 'photo') {
-                            unawaited(changeProfilePhoto());
-                          } else {
-                            unawaited(signOut());
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'photo',
-                            enabled: !changingPhoto,
-                            child: Text(
-                              changingPhoto
-                                  ? 'Uploading photo…'
-                                  : 'Change profile photo',
-                            ),
-                          ),
-                          const PopupMenuItem(
-                            value: 'exit',
-                            child: Text('Log out'),
-                          ),
-                        ],
-                        child: Avatar(
+                      IconButton(
+                        tooltip: 'Notifications',
+                        onPressed: showActivity,
+                        icon: family.unreadTotal == 0
+                            ? const Icon(Icons.notifications_outlined)
+                            : Badge.count(
+                                count: family.unreadTotal,
+                                child: const Icon(Icons.notifications_outlined),
+                              ),
+                      ),
+                      IconButton(
+                        tooltip: 'Open profile',
+                        onPressed: () => openPage(ProfilePage(family: family)),
+                        icon: Avatar(
                           member: me,
-                          size: 42,
+                          size: 38,
                           url: family.imageUrl(me.avatarPath),
                         ),
                       ),
@@ -610,10 +912,9 @@ class _FamilySpaceState extends State<FamilySpace> {
                                             15,
                                           ),
                                         ),
-                                        leading: Icon(
-                                          selected == destination
-                                              ? destination.selectedIcon
-                                              : destination.icon,
+                                        leading: destinationIcon(
+                                          destination,
+                                          active: selected == destination,
                                         ),
                                         title: Text(destination.label),
                                         selected: selected == destination,
@@ -643,16 +944,193 @@ class _FamilySpaceState extends State<FamilySpace> {
                                 key: const ValueKey('gallery'),
                                 family: family,
                               ),
-                              Destination.chat => ChatView(
-                                key: const ValueKey('chat'),
+                              Destination.calendar => CalendarPage(
+                                key: const ValueKey('calendar'),
                                 family: family,
-                                draft: draft,
-                                sending: sending,
-                                send: send,
                               ),
-                              Destination.family => DirectoryView(
-                                key: const ValueKey('directory'),
-                                family: family,
+                              Destination.chats => Column(
+                                key: const ValueKey('chats'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Center(
+                                    child: SegmentedButton<bool>(
+                                      segments: [
+                                        ButtonSegment(
+                                          value: false,
+                                          label: const Text('Family'),
+                                          icon: family.unread('family') == 0
+                                              ? const Icon(
+                                                  Icons.groups_outlined,
+                                                )
+                                              : Badge.count(
+                                                  count: family.unread(
+                                                    'family',
+                                                  ),
+                                                  child: const Icon(
+                                                    Icons.groups_outlined,
+                                                  ),
+                                                ),
+                                        ),
+                                        ButtonSegment(
+                                          value: true,
+                                          label: const Text('Chat'),
+                                          icon:
+                                              family.chatUnread ==
+                                                  family.unread('family')
+                                              ? const Icon(
+                                                  Icons.chat_bubble_outline,
+                                                )
+                                              : Badge.count(
+                                                  count:
+                                                      family.chatUnread -
+                                                      family.unread('family'),
+                                                  child: const Icon(
+                                                    Icons.chat_bubble_outline,
+                                                  ),
+                                                ),
+                                        ),
+                                      ],
+                                      selected: {directTab},
+                                      showSelectedIcon: false,
+                                      onSelectionChanged: (value) =>
+                                          changeChatTab(value.first),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Expanded(
+                                    child: directTab && directPeer == null
+                                        ? DirectoryView(
+                                            family: family,
+                                            onChat: openConversation,
+                                          )
+                                        : ChatView(
+                                            key: ValueKey(family.chatStream),
+                                            family: family,
+                                            peer: directTab ? directPeer : null,
+                                            onBack: directTab
+                                                ? () => setState(() {
+                                                    draft.clear();
+                                                    directPeer = null;
+                                                    updateVisibleChat();
+                                                  })
+                                                : null,
+                                            newMessagesFrom: newMessagesFrom,
+                                            draft: draft,
+                                            sending: sending,
+                                            send: send,
+                                          ),
+                                  ),
+                                ],
+                              ),
+                              Destination.more => ListView(
+                                key: const ValueKey('more'),
+                                children: [
+                                  const PageHeading(
+                                    'More',
+                                    'Manage your family space and account.',
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Glass(
+                                    child: Column(
+                                      children: [
+                                        ListTile(
+                                          leading: const Icon(
+                                            Icons.person_outline,
+                                          ),
+                                          title: const Text('Profile'),
+                                          trailing: const Icon(
+                                            Icons.chevron_right,
+                                          ),
+                                          onTap: () => openPage(
+                                            ProfilePage(family: family),
+                                          ),
+                                        ),
+                                        ListTile(
+                                          leading: const Icon(
+                                            Icons.settings_outlined,
+                                          ),
+                                          title: const Text('Settings'),
+                                          trailing: const Icon(
+                                            Icons.chevron_right,
+                                          ),
+                                          onTap: () => openPage(
+                                            SettingsPage(family: family),
+                                          ),
+                                        ),
+                                        ListTile(
+                                          leading: const Icon(
+                                            Icons.notifications_outlined,
+                                          ),
+                                          title: const Text('Notifications'),
+                                          trailing: Badge.count(
+                                            count: family.unreadTotal,
+                                            isLabelVisible:
+                                                family.unreadTotal > 0,
+                                            child: const Icon(
+                                              Icons.chevron_right,
+                                            ),
+                                          ),
+                                          onTap: showActivity,
+                                        ),
+                                        ListTile(
+                                          leading: const Icon(
+                                            Icons.groups_outlined,
+                                          ),
+                                          title: const Text('Family members'),
+                                          trailing: const Icon(
+                                            Icons.chevron_right,
+                                          ),
+                                          onTap: () => openPage(
+                                            Scaffold(
+                                              appBar: AppBar(
+                                                title: const Text(
+                                                  'Family members',
+                                                ),
+                                              ),
+                                              body: ListenableBuilder(
+                                                listenable: family,
+                                                builder: (context, _) =>
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            18,
+                                                          ),
+                                                      child: DirectoryView(
+                                                        family: family,
+                                                      ),
+                                                    ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if (me.canInvite)
+                                          ListTile(
+                                            leading: const Icon(
+                                              Icons
+                                                  .admin_panel_settings_outlined,
+                                            ),
+                                            title: const Text(
+                                              'Manage family accounts',
+                                            ),
+                                            trailing: const Icon(
+                                              Icons.chevron_right,
+                                            ),
+                                            onTap: () => openPage(
+                                              AccountManagementPage(
+                                                family: family,
+                                              ),
+                                            ),
+                                          ),
+                                        ListTile(
+                                          leading: const Icon(Icons.logout),
+                                          title: const Text('Log out'),
+                                          enabled: !signingOut,
+                                          onTap: signOut,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             },
                           ),
@@ -675,10 +1153,10 @@ class _FamilySpaceState extends State<FamilySpace> {
                         destinations: [
                           for (final destination in Destination.values)
                             NavigationDestination(
-                              icon: Icon(destination.icon),
-                              selectedIcon: Icon(
-                                destination.selectedIcon,
-                                color: accent,
+                              icon: destinationIcon(destination),
+                              selectedIcon: destinationIcon(
+                                destination,
+                                active: true,
                               ),
                               label: destination.label,
                             ),
@@ -734,8 +1212,9 @@ class Avatar extends StatelessWidget {
 }
 
 class DirectoryView extends StatelessWidget {
-  const DirectoryView({super.key, required this.family});
+  const DirectoryView({super.key, required this.family, this.onChat});
   final Family family;
+  final ValueChanged<Member>? onChat;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -762,7 +1241,11 @@ class DirectoryView extends StatelessWidget {
         ),
       ],
       const SizedBox(height: 18),
-      for (final member in family.members) ...[
+      if (onChat != null && family.members.length <= 1)
+        const Text('Invite a family member to start a direct conversation.'),
+      for (final member in family.members.where(
+        (member) => onChat == null || member.id != family.me?.id,
+      )) ...[
         Glass(
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
           child: ListTile(
@@ -776,6 +1259,14 @@ class DirectoryView extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             subtitle: member.id == family.me?.id ? const Text('You') : null,
+            trailing: onChat == null
+                ? null
+                : Badge.count(
+                    count: family.unread('direct:${member.id}'),
+                    isLabelVisible: family.unread('direct:${member.id}') > 0,
+                    child: const Icon(Icons.chat_bubble_outline),
+                  ),
+            onTap: onChat == null ? null : () => onChat!(member),
           ),
         ),
         const SizedBox(height: 10),
@@ -791,18 +1282,24 @@ class ChatView extends StatelessWidget {
     required this.draft,
     required this.sending,
     required this.send,
+    this.peer,
+    this.onBack,
+    this.newMessagesFrom,
   });
 
   final Family family;
   final TextEditingController draft;
   final bool sending;
   final VoidCallback send;
+  final Member? peer;
+  final VoidCallback? onBack;
+  final int? newMessagesFrom;
 
   @override
   Widget build(BuildContext context) {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final membersById = {
-      for (final member in family.members) member.id: member,
+      for (final member in family.accounts) member.id: member,
     };
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -821,25 +1318,39 @@ class ChatView extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const CircleAvatar(
-                  backgroundColor: lavenderTint,
-                  foregroundColor: accent,
-                  child: Icon(Icons.forum_outlined, size: 21),
-                ),
+                if (onBack != null)
+                  IconButton(
+                    tooltip: 'Back to chats',
+                    onPressed: onBack,
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+                if (peer case final member?)
+                  Avatar(
+                    member: member,
+                    url: family.imageUrl(member.avatarPath),
+                  )
+                else
+                  const CircleAvatar(
+                    backgroundColor: lavenderTint,
+                    foregroundColor: accent,
+                    child: Icon(Icons.forum_outlined, size: 21),
+                  ),
                 const SizedBox(width: 11),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Family chat',
-                        style: TextStyle(
+                      Text(
+                        peer?.name ?? 'Family chat',
+                        style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                       Text(
-                        '${family.members.length} family members',
+                        peer == null
+                            ? '${family.members.length} family members'
+                            : 'Direct conversation',
                         style: const TextStyle(color: muted, fontSize: 12),
                       ),
                     ],
@@ -871,7 +1382,7 @@ class ChatView extends StatelessWidget {
                           ),
                   )
                 : ListView.builder(
-                    key: const PageStorageKey('family-chat-history'),
+                    key: PageStorageKey('chat-${peer?.id ?? 'family'}'),
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     reverse: true,
@@ -898,6 +1409,22 @@ class ChatView extends StatelessWidget {
                         children: [
                           if (newDate)
                             DateDivider(date: message.sentAt.toLocal()),
+                          if (newMessagesFrom != null &&
+                              message.id >= newMessagesFrom! &&
+                              (previous == null ||
+                                  previous.id < newMessagesFrom!))
+                            const ListTile(
+                              dense: true,
+                              title: Center(
+                                child: Text(
+                                  'New messages',
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
                           MessageBubble(
                             message: message,
                             mine: message.memberId == family.me?.id,
@@ -925,10 +1452,12 @@ class ChatView extends StatelessWidget {
                     textCapitalization: TextCapitalization.sentences,
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => send(),
-                    decoration: const InputDecoration(
-                      labelText: 'Message the family',
+                    decoration: InputDecoration(
+                      labelText: peer == null
+                          ? 'Message the family'
+                          : 'Message ${peer!.name}',
                       counterText: '',
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 12,
                       ),
@@ -1043,9 +1572,9 @@ class MessageBubble extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (!mine && groupStart) ...[
+                  if (groupStart) ...[
                     Text(
-                      message.author,
+                      mine ? 'You' : message.author,
                       style: const TextStyle(
                         color: accent,
                         fontSize: 12,
@@ -1056,9 +1585,22 @@ class MessageBubble extends StatelessWidget {
                   ],
                   Text(message.body, style: const TextStyle(height: 1.35)),
                   const SizedBox(height: 4),
-                  Text(
-                    time,
-                    style: const TextStyle(color: muted, fontSize: 11),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        time,
+                        style: const TextStyle(color: muted, fontSize: 11),
+                      ),
+                      if (mine)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 4),
+                          child: Tooltip(
+                            message: 'Sent',
+                            child: Icon(Icons.check, size: 13, color: accent),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),

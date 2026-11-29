@@ -5,3 +5,9 @@ verify_jwt = false
 
 [functions.family-login]
 verify_jwt = false
+
+[functions.family-manage]
+verify_jwt = false
+
+[functions.family-push]
+verify_jwt = false

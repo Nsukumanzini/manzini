@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -6,6 +8,11 @@ import 'family.dart';
 import 'palette.dart';
 
 Future<void> pickFamilyPhoto(Family family, {required bool avatar}) async {
+  final bytes = await selectFamilyPhoto(avatar: avatar);
+  if (bytes != null) await family.uploadPhoto(bytes, avatar: avatar);
+}
+
+Future<Uint8List?> selectFamilyPhoto({required bool avatar}) async {
   try {
     final size = avatar ? 480.0 : 1600.0;
     final picked = await ImagePicker().pickImage(
@@ -15,11 +22,11 @@ Future<void> pickFamilyPhoto(Family family, {required bool avatar}) async {
       maxHeight: size,
       imageQuality: avatar ? 84 : 82,
     );
-    if (picked == null) return;
+    if (picked == null) return null;
     if (await picked.length() > 12 * 1024 * 1024) {
       throw const ApiFailure('Choose a photo smaller than 12 MB.');
     }
-    await family.uploadPhoto(await picked.readAsBytes(), avatar: avatar);
+    return await picked.readAsBytes();
   } on ApiFailure {
     rethrow;
   } catch (_) {
@@ -173,6 +180,7 @@ class _GalleryViewState extends State<GalleryView> {
                 itemBuilder: (context, i) => PhotoCard(
                   key: ValueKey(photos[i].id),
                   photo: photos[i],
+                  family: family,
                   url: family.imageUrl(photos[i].path),
                 ),
               ),
@@ -254,14 +262,44 @@ class GalleryBanner extends StatelessWidget {
   );
 }
 
-class PhotoCard extends StatelessWidget {
-  const PhotoCard({super.key, required this.photo, required this.url});
+class PhotoCard extends StatefulWidget {
+  const PhotoCard({
+    super.key,
+    required this.photo,
+    required this.url,
+    required this.family,
+  });
   final FamilyPhoto photo;
   final String? url;
+  final Family family;
+
+  @override
+  State<PhotoCard> createState() => _PhotoCardState();
+}
+
+class _PhotoCardState extends State<PhotoCard> {
+  bool reacting = false;
+
+  Future<void> react() async {
+    setState(() => reacting = true);
+    try {
+      await widget.family.reactToPhoto(widget.photo);
+    } on ApiFailure catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => reacting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final address = url;
+    final address = widget.url;
+    final photo = widget.photo;
+    final liked = photo.reactions.contains(widget.family.me?.id);
     final date = MaterialLocalizations.of(
       context,
     ).formatShortDate(photo.createdAt.toLocal());
@@ -311,6 +349,24 @@ class PhotoCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             NetworkPhoto(url: address),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: Tooltip(
+                message: liked ? 'Remove your heart' : 'Send a heart',
+                child: FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: reacting ? null : react,
+                  icon: Icon(
+                    liked ? Icons.favorite : Icons.favorite_border,
+                    size: 17,
+                  ),
+                  label: Text('${photo.reactions.length}'),
+                ),
+              ),
+            ),
             Positioned(
               bottom: 0,
               left: 0,
