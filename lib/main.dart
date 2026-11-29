@@ -1046,21 +1046,6 @@ class _FamilySpaceState extends State<FamilySpace> {
                                         ),
                                         ListTile(
                                           leading: const Icon(
-                                            Icons.notifications_outlined,
-                                          ),
-                                          title: const Text('Notifications'),
-                                          trailing: Badge.count(
-                                            count: family.unreadTotal,
-                                            isLabelVisible:
-                                                family.unreadTotal > 0,
-                                            child: const Icon(
-                                              Icons.chevron_right,
-                                            ),
-                                          ),
-                                          onTap: showActivity,
-                                        ),
-                                        ListTile(
-                                          leading: const Icon(
                                             Icons.groups_outlined,
                                           ),
                                           title: const Text('Family members'),

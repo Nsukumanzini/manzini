@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -70,6 +71,26 @@ class GalleryView extends StatefulWidget {
 
 class _GalleryViewState extends State<GalleryView> {
   bool selecting = false;
+  bool loadingAll = false;
+
+  Future<void> showAllPhotos() async {
+    if (loadingAll) return;
+    setState(() => loadingAll = true);
+    try {
+      while (widget.family.morePhotos) {
+        final before = widget.family.photos.length;
+        await widget.family.loadPhotos(older: true);
+        if (widget.family.photos.length == before) break;
+      }
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _GalleryAllDialog(family: widget.family),
+      );
+    } finally {
+      if (mounted) setState(() => loadingAll = false);
+    }
+  }
 
   Future<void> newPost() async {
     if (selecting) return;
@@ -121,6 +142,21 @@ class _GalleryViewState extends State<GalleryView> {
                       ),
                     ),
                   ),
+                  IconButton(
+                    onPressed: family.photos.isEmpty || loadingAll
+                        ? null
+                        : showAllPhotos,
+                    tooltip: loadingAll
+                        ? 'Loading all photos'
+                        : 'View all photos',
+                    icon: loadingAll
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.grid_view_rounded),
+                  ),
+                  const SizedBox(width: 6),
                   FilledButton.icon(
                     onPressed: selecting ? null : newPost,
                     icon: const Icon(Icons.add_photo_alternate_outlined),
@@ -165,9 +201,11 @@ class _GalleryViewState extends State<GalleryView> {
                               .expand((photo) => photo.paths)
                               .toList(),
                           initialPath: post.paths[index],
+                          authors: List.filled(post.paths.length, post.author),
                         ),
                       ),
                     ),
+                    onViewAll: showAllPhotos,
                   ),
                 ),
               if (family.morePhotos)
@@ -542,10 +580,12 @@ class PhotoCard extends StatefulWidget {
     required this.photo,
     required this.family,
     required this.onOpen,
+    required this.onViewAll,
   });
   final FamilyPhoto photo;
   final Family family;
   final ValueChanged<int> onOpen;
+  final VoidCallback onViewAll;
   @override
   State<PhotoCard> createState() => _PhotoCardState();
 }
@@ -682,6 +722,7 @@ class _PhotoCardState extends State<PhotoCard> {
             family: widget.family,
             paths: paths,
             onOpen: widget.onOpen,
+            onViewAll: widget.onViewAll,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
@@ -740,11 +781,13 @@ class _PhotoCollage extends StatelessWidget {
     required this.family,
     required this.paths,
     required this.onOpen,
+    required this.onViewAll,
   });
 
   final Family family;
   final List<String> paths;
   final ValueChanged<int> onOpen;
+  final VoidCallback onViewAll;
 
   @override
   Widget build(BuildContext context) {
@@ -761,11 +804,21 @@ class _PhotoCollage extends StatelessWidget {
             if (paths.length > 4 && index == 3)
               Material(
                 color: const Color(0x990b0911),
-                child: Center(
-                  child: TextButton(
-                    onPressed: () => onOpen(0),
-                    style: TextButton.styleFrom(foregroundColor: paper),
-                    child: Text('View all  ${paths.length} photos'),
+                child: InkWell(
+                  onTap: onViewAll,
+                  child: Center(
+                    child: Semantics(
+                      button: true,
+                      label: 'View all ${paths.length} photos',
+                      child: Text(
+                        'View all\n${paths.length} photos',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: paper,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -779,53 +832,104 @@ class _PhotoCollage extends StatelessWidget {
     }
     return AspectRatio(
       aspectRatio: 1,
-      child: shown == 2
-          ? Row(
+      child: GridView.count(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        crossAxisCount: 2,
+        mainAxisSpacing: 3,
+        crossAxisSpacing: 3,
+        children: [
+          for (var index = 0; index < 4; index++)
+            index < shown ? tile(index) : const SizedBox.shrink(),
+        ],
+      ),
+    );
+  }
+}
+
+class _GalleryAllDialog extends StatelessWidget {
+  const _GalleryAllDialog({required this.family});
+  final Family family;
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = [
+      for (final post in family.photos)
+        for (final path in post.paths) (path: path, author: post.author),
+    ];
+    final paths = [for (final photo in photos) photo.path];
+    final authors = [for (final photo in photos) photo.author];
+    return Dialog.fullscreen(
+      backgroundColor: Colors.transparent,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: ColoredBox(color: const Color(0xcff8f4fc)),
+            ),
+          ),
+          SafeArea(
+            child: Column(
               children: [
-                Expanded(child: tile(0)),
-                const SizedBox(width: 3),
-                Expanded(child: tile(1)),
-              ],
-            )
-          : shown == 3
-          ? Row(
-              children: [
-                Expanded(flex: 2, child: tile(0)),
-                const SizedBox(width: 3),
-                Expanded(
-                  child: Column(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
+                  child: Row(
                     children: [
-                      Expanded(child: tile(1)),
-                      const SizedBox(height: 3),
-                      Expanded(child: tile(2)),
+                      const Expanded(
+                        child: Text(
+                          'All family photos',
+                          style: TextStyle(
+                            fontSize: 23,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close photos',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
                     ],
                   ),
                 ),
-              ],
-            )
-          : Column(
-              children: [
                 Expanded(
-                  child: Row(
-                    children: [
-                      Expanded(child: tile(0)),
-                      const SizedBox(width: 3),
-                      Expanded(child: tile(1)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Expanded(
-                  child: Row(
-                    children: [
-                      Expanded(child: tile(2)),
-                      const SizedBox(width: 3),
-                      Expanded(child: tile(3)),
-                    ],
+                  child: GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 20),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 4,
+                          crossAxisSpacing: 6,
+                          mainAxisSpacing: 6,
+                        ),
+                    itemCount: photos.length,
+                    itemBuilder: (context, index) {
+                      final item = photos[index];
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => GalleryPhotoViewer(
+                              family: family,
+                              paths: paths,
+                              initialPath: item.path,
+                              authors: authors,
+                            ),
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: NetworkPhoto(url: family.imageUrl(item.path)),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],
             ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -905,11 +1009,13 @@ class GalleryPhotoViewer extends StatefulWidget {
     required this.paths,
     required this.initialPath,
     this.memorial = false,
+    this.authors = const [],
   });
   final Family family;
   final List<String> paths;
   final String initialPath;
   final bool memorial;
+  final List<String> authors;
   @override
   State<GalleryPhotoViewer> createState() => _GalleryPhotoViewerState();
 }
@@ -930,7 +1036,18 @@ class _GalleryPhotoViewerState extends State<GalleryPhotoViewer> {
     appBar: AppBar(
       backgroundColor: ink,
       foregroundColor: paper,
-      title: Text('${index + 1} of ${paths.length}'),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('${index + 1} of ${paths.length}'),
+          if (index < widget.authors.length)
+            Text(
+              'Posted by ${widget.authors[index]}',
+              style: const TextStyle(fontSize: 12),
+            ),
+        ],
+      ),
       actions: [
         IconButton(
           tooltip: 'Download image',
