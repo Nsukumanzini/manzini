@@ -75,7 +75,7 @@ class _WelcomePageState extends State<WelcomePage>
                   },
                 ),
                 const Text(
-                  'Welcome nwana wa Lizz!',
+                  'Welcome nwana wa Lizzy',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 34,

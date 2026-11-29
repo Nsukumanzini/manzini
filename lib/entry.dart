@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_brand.dart';
 import 'family.dart';
 import 'gallery.dart';
 import 'palette.dart';
@@ -255,19 +256,7 @@ class _EntryState extends State<Entry> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!wide) ...[
-            Row(
-              children: [
-                const Expanded(child: _EntryBrand()),
-                if (!compact)
-                  Image.asset(
-                    'assets/splash-family.webp',
-                    width: 68,
-                    height: 56,
-                    fit: BoxFit.contain,
-                    excludeFromSemantics: true,
-                  ),
-              ],
-            ),
+            const _EntryBrand(),
             SizedBox(height: compact ? 12 : 15),
           ],
           Semantics(
@@ -502,20 +491,7 @@ class _EntryBrand extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: onDark ? const Color(0x25ffffff) : lavenderTint,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: SizedBox.square(
-          dimension: 39,
-          child: Icon(
-            Icons.groups_rounded,
-            size: 23,
-            color: onDark ? paper : accent,
-          ),
-        ),
-      ),
+      const BrandMark(size: 46),
       const SizedBox(width: 10),
       Text(
         'Manzini Family',
@@ -538,7 +514,7 @@ class _EntryArtwork extends StatelessWidget {
       gradient: RadialGradient(
         center: Alignment(.2, .15),
         radius: .85,
-        colors: [Color(0xff735097), Color(0xff342044), Color(0xff2c1b3c)],
+        colors: [Color(0xff16487a), Color(0xff1f2b50), Color(0xff23203d)],
         stops: [0, .74, 1],
       ),
     ),
@@ -551,15 +527,16 @@ class _EntryArtwork extends StatelessWidget {
           right: 22,
           child: _EntryBrand(onDark: true),
         ),
-        Positioned.fill(
-          top: 82,
-          bottom: 38,
-          left: 22,
-          right: 22,
-          child: Image.asset(
-            'assets/splash-family.webp',
-            fit: BoxFit.contain,
-            excludeFromSemantics: true,
+        const Positioned.fill(
+          top: 90,
+          bottom: 32,
+          left: 26,
+          right: 26,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: BrandMark(size: 260),
+            ),
           ),
         ),
       ],

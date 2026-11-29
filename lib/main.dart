@@ -10,12 +10,15 @@ import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import 'android_device_push.dart';
+import 'app_brand.dart';
 import 'browser_push.dart';
 import 'chat_media.dart';
 import 'entry.dart';
 import 'family.dart';
 import 'family_pages.dart';
 import 'gallery.dart';
+import 'glass_theme.dart';
+import 'organizer.dart';
 import 'palette.dart';
 import 'social_pages.dart';
 import 'text_entry.dart';
@@ -25,8 +28,6 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const ManziniApp());
 }
-
-const splashAsset = 'assets/splash-family.webp';
 
 class ManziniApp extends StatefulWidget {
   const ManziniApp({super.key});
@@ -87,6 +88,31 @@ class _ManziniAppState extends State<ManziniApp> {
               onSurface: ink,
               outlineVariant: edge,
             ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: glassButtonStyle(filled: true),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: glassButtonStyle(filled: true),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(style: glassButtonStyle()),
+        textButtonTheme: TextButtonThemeData(style: glassButtonStyle()),
+        iconButtonTheme: IconButtonThemeData(
+          style: glassButtonStyle(icon: true),
+        ),
+        cardTheme: CardThemeData(
+          color: const Color(0xcfffffff),
+          surfaceTintColor: Colors.transparent,
+          shadowColor: const Color(0x427c639d),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(21),
+            side: const BorderSide(color: edge),
+          ),
+        ),
+        listTileTheme: ListTileThemeData(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: const Color(0xfff6f1fc),
@@ -180,38 +206,18 @@ class Glass extends StatelessWidget {
 }
 
 class Brand extends StatelessWidget {
-  const Brand({super.key, this.large = false});
-  final bool large;
+  const Brand({super.key});
 
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) => const Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(
-        width: large ? 78 : 42,
-        height: large ? 78 : 42,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(large ? 25 : 14),
-          gradient: const LinearGradient(
-            colors: [Color(0xffe4d5ff), Color(0xff9e79ee)],
-          ),
-          boxShadow: const [
-            BoxShadow(color: Color(0x409c72fe), blurRadius: 19),
-          ],
-        ),
-        child: Icon(
-          Icons.diversity_3_rounded,
-          color: const Color(0xff25183c),
-          size: large ? 40 : 23,
-        ),
+      BrandMark(size: 44),
+      SizedBox(width: 12),
+      Text(
+        'Manzini Family',
+        style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
       ),
-      if (!large) ...[
-        const SizedBox(width: 12),
-        const Text(
-          'Manzini Family',
-          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-        ),
-      ],
     ],
   );
 }
@@ -247,23 +253,17 @@ class _SplashState extends State<Splash> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    const familyArt = Image(
-      image: AssetImage(splashAsset),
-      height: 205,
-      width: 205,
-      fit: BoxFit.contain,
-      semanticLabel: 'Cartoon family waving hello',
-    );
+    const mark = BrandMark(size: 190);
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (MediaQuery.disableAnimationsOf(context))
-            familyArt
+            mark
           else
             AnimatedBuilder(
               animation: animation,
-              child: familyArt,
+              child: mark,
               builder: (context, child) {
                 final turn = animation.value * math.pi * 2;
                 return Transform.translate(
@@ -595,7 +595,7 @@ class _FamilySpaceState extends State<FamilySpace> {
       color: active ? accent : null,
     );
     final count = badge(destination);
-    return count == 0 ? icon : Badge.count(count: count, child: icon);
+    return destinationBadge(destination, count, icon);
   }
 
   String? get visibleChat => selected != Destination.chats
@@ -828,12 +828,10 @@ class _FamilySpaceState extends State<FamilySpace> {
                       IconButton(
                         tooltip: 'Notifications',
                         onPressed: showActivity,
-                        icon: family.unreadTotal == 0
-                            ? const Icon(Icons.notifications_outlined)
-                            : Badge.count(
-                                count: family.unreadTotal,
-                                child: const Icon(Icons.notifications_outlined),
-                              ),
+                        icon: UnreadPulse(
+                          count: family.unreadTotal,
+                          child: const Icon(Icons.notifications_outlined),
+                        ),
                       ),
                       IconButton(
                         tooltip: 'Open profile',
@@ -1092,28 +1090,6 @@ class _FamilySpaceState extends State<FamilySpace> {
                                             ),
                                           ),
                                         ),
-                                        if (me.canInvite) ...[
-                                          ListTile(
-                                            leading: const Icon(
-                                              Icons.campaign_outlined,
-                                            ),
-                                            title: const Text(
-                                              'Organizer notices',
-                                            ),
-                                            onTap: () => openPage(
-                                              NoticeCenter(family: family),
-                                            ),
-                                          ),
-                                          ListTile(
-                                            leading: const Icon(
-                                              Icons.flag_outlined,
-                                            ),
-                                            title: const Text('Reported posts'),
-                                            onTap: () => openPage(
-                                              ReportCenter(family: family),
-                                            ),
-                                          ),
-                                        ],
                                         if (me.canInvite)
                                           ListTile(
                                             leading: const Icon(
@@ -1121,13 +1097,13 @@ class _FamilySpaceState extends State<FamilySpace> {
                                                   .admin_panel_settings_outlined,
                                             ),
                                             title: const Text(
-                                              'Manage family accounts',
+                                              'Organizer dashboard',
                                             ),
                                             trailing: const Icon(
                                               Icons.chevron_right,
                                             ),
                                             onTap: () => openPage(
-                                              AccountManagementPage(
+                                              OrganizerDashboard(
                                                 family: family,
                                               ),
                                             ),
@@ -1827,10 +1803,8 @@ class ChatModeSelector extends StatelessWidget {
                     ),
                     textStyle: const TextStyle(fontWeight: FontWeight.w800),
                   ),
-                  icon: Badge.count(
+                  icon: UnreadPulse(
                     count: directOption ? directUnread : familyUnread,
-                    isLabelVisible:
-                        (directOption ? directUnread : familyUnread) != 0,
                     child: Icon(
                       directOption
                           ? Icons.chat_bubble_outline_rounded
@@ -1902,6 +1876,13 @@ class _FamilyAvatarStack extends StatelessWidget {
   }
 }
 
+Widget destinationBadge(Destination destination, int count, Widget child) {
+  if (destination == Destination.chats) {
+    return UnreadPulse(count: count, child: child);
+  }
+  return count == 0 ? child : Badge.count(count: count, child: child);
+}
+
 class FamilyBottomBar extends StatelessWidget {
   const FamilyBottomBar({
     super.key,
@@ -1930,10 +1911,10 @@ class FamilyBottomBar extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Badge.count(
-                          count: badge(destination),
-                          isLabelVisible: badge(destination) > 0,
-                          child: Container(
+                        destinationBadge(
+                          destination,
+                          badge(destination),
+                          Container(
                             width: 44,
                             height: 33,
                             decoration: BoxDecoration(

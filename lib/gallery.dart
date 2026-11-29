@@ -40,6 +40,27 @@ Future<Uint8List?> selectFamilyPhoto({required bool avatar}) async {
   }
 }
 
+Future<List<Uint8List>> pickGalleryPhotos() async {
+  final chosen = await ImagePicker().pickMultiImage(
+    limit: 10,
+    maxWidth: 1600,
+    maxHeight: 1600,
+    imageQuality: 86,
+    requestFullMetadata: false,
+  );
+  if (chosen.length > 10) {
+    throw const ApiFailure('Choose up to 10 photos at a time.');
+  }
+  final images = <Uint8List>[];
+  for (final photo in chosen) {
+    if (await photo.length() > 12 * 1024 * 1024) {
+      throw const ApiFailure('Choose photos smaller than 12 MB each.');
+    }
+    images.add(await photo.readAsBytes());
+  }
+  return images;
+}
+
 class GalleryView extends StatefulWidget {
   const GalleryView({super.key, required this.family});
   final Family family;
@@ -54,25 +75,8 @@ class _GalleryViewState extends State<GalleryView> {
     if (selecting) return;
     setState(() => selecting = true);
     try {
-      final chosen = await ImagePicker().pickMultiImage(
-        limit: 10,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 86,
-        requestFullMetadata: false,
-      );
-      if (!mounted || chosen.isEmpty) return;
-      if (chosen.length > 10) {
-        throw const ApiFailure('Choose up to 10 photos per post.');
-      }
-      final images = <Uint8List>[];
-      for (final photo in chosen) {
-        if (await photo.length() > 12 * 1024 * 1024) {
-          throw const ApiFailure('Choose photos smaller than 12 MB each.');
-        }
-        images.add(await photo.readAsBytes());
-      }
-      if (!mounted) return;
+      final images = await pickGalleryPhotos();
+      if (!mounted || images.isEmpty) return;
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) => _ComposePost(family: widget.family, images: images),
@@ -97,7 +101,9 @@ class _GalleryViewState extends State<GalleryView> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
         child: RefreshIndicator(
-          onRefresh: family.loadPhotos,
+          onRefresh: () async {
+            await Future.wait([family.loadPhotos(), family.loadMemorial()]);
+          },
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.only(bottom: 16),
@@ -123,10 +129,7 @@ class _GalleryViewState extends State<GalleryView> {
                 ],
               ),
               const SizedBox(height: 14),
-              _GallerySlideshow(
-                family: family,
-                paths: family.photos.expand((photo) => photo.paths).toList(),
-              ),
+              _MemorialCard(family: family),
               if (family.galleryError case final message?)
                 ListTile(
                   title: Text(message),
@@ -271,45 +274,70 @@ class _ComposePostState extends State<_ComposePost> {
   );
 }
 
-class _GallerySlideshow extends StatefulWidget {
-  const _GallerySlideshow({required this.family, required this.paths});
+class _MemorialCard extends StatefulWidget {
+  const _MemorialCard({required this.family});
   final Family family;
-  final List<String> paths;
+
   @override
-  State<_GallerySlideshow> createState() => _GallerySlideshowState();
+  State<_MemorialCard> createState() => _MemorialCardState();
 }
 
-class _GallerySlideshowState extends State<_GallerySlideshow> {
-  List<String> order = [];
+class _MemorialCardState extends State<_MemorialCard> {
   int position = 0;
   Timer? timer;
+  bool paused = false;
+  bool viewing = false;
+  bool reduceMotion = false;
+  String? primedImage;
+
+  List<String> get paths => widget.family.memorialPaths;
 
   @override
-  void initState() {
-    super.initState();
-    chooseSlides();
-    timer = Timer.periodic(const Duration(seconds: 6), (_) {
-      if (!mounted ||
-          order.length < 2 ||
-          MediaQuery.disableAnimationsOf(context)) {
-        return;
-      }
-      setState(() => position = (position + 1) % order.length);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    reduceMotion = MediaQuery.disableAnimationsOf(context);
+    scheduleSlide();
+  }
+
+  void scheduleSlide() {
+    if (paused || viewing || reduceMotion || paths.length < 2) {
+      timer?.cancel();
+      timer = null;
+      return;
+    }
+    timer ??= Timer.periodic(const Duration(seconds: 2), (_) {
+      if (ModalRoute.of(context)?.isCurrent ?? true) advance(1);
     });
   }
 
-  void chooseSlides() {
-    order = widget.paths.toSet().toList()..shuffle(Random());
-    position = 0;
+  void advance(int offset) {
+    if (paths.length < 2) return;
+    setState(() => position = (position + offset) % paths.length);
+  }
+
+  Future<void> viewPhotos(String path) async {
+    setState(() => viewing = true);
+    scheduleSlide();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => GalleryPhotoViewer(
+          family: widget.family,
+          paths: paths,
+          initialPath: path,
+          memorial: true,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => viewing = false);
+    scheduleSlide();
   }
 
   @override
-  void didUpdateWidget(covariant _GallerySlideshow oldWidget) {
+  void didUpdateWidget(covariant _MemorialCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.paths.length != widget.paths.length ||
-        !oldWidget.paths.toSet().containsAll(widget.paths)) {
-      chooseSlides();
-    }
+    if (position >= paths.length) position = 0;
+    scheduleSlide();
   }
 
   @override
@@ -320,79 +348,153 @@ class _GallerySlideshowState extends State<_GallerySlideshow> {
 
   @override
   Widget build(BuildContext context) {
-    final path = order.isEmpty ? null : order[position];
+    final family = widget.family;
+    final path = paths.isEmpty ? null : paths[position];
+    if (paths.length > 1) {
+      final next = family.imageUrl(paths[(position + 1) % paths.length]);
+      if (next != null && next != primedImage) {
+        primedImage = next;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && primedImage == next) {
+            unawaited(
+              precacheImage(NetworkImage(next), context, onError: (_, _) {}),
+            );
+          }
+        });
+      }
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
-      child: AspectRatio(
-        aspectRatio: 2.35,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Color(0xff5c3a77),
-                    Color(0xff9a76c4),
-                    Color(0xffa2c4b6),
-                  ],
-                ),
-              ),
-            ),
-            if (path != null)
-              AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 550),
-                layoutBuilder: (current, previous) => Stack(
-                  fit: StackFit.expand,
-                  children: [...previous, ?current],
-                ),
-                child: SizedBox.expand(
-                  key: ValueKey(path),
-                  child: NetworkPhoto(url: widget.family.imageUrl(path)),
-                ),
-              ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  colors: [Color(0x9d241635), Color(0x00241635)],
-                ),
-              ),
-            ),
-            const Positioned(
-              left: 16,
-              bottom: 14,
-              child: Text(
-                'Family moments',
-                style: TextStyle(
-                  color: paper,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            if (path != null)
-              Positioned.fill(
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => GalleryPhotoViewer(
-                          family: widget.family,
-                          paths: order,
-                          initialPath: path,
-                        ),
-                      ),
-                    ),
-                    child: Semantics(label: 'Open family photo slideshow'),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 204),
+        child: AspectRatio(
+          aspectRatio: path == null ? 2.8 : 1.65,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: [Color(0xffe1d1f0), Color(0xff6a4b89), ink],
                   ),
                 ),
               ),
-          ],
+              if (path != null)
+                AnimatedSwitcher(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 260),
+                  layoutBuilder: (current, previous) => Stack(
+                    fit: StackFit.expand,
+                    children: [...previous, ?current],
+                  ),
+                  child: SizedBox.expand(
+                    key: ValueKey(path),
+                    child: NetworkPhoto(
+                      url: family.imageUrl(path),
+                      alignment: const Alignment(0, -0.38),
+                    ),
+                  ),
+                )
+              else
+                const Align(
+                  alignment: Alignment(0.75, -0.38),
+                  child: Icon(
+                    Icons.local_florist_outlined,
+                    color: edge,
+                    size: 56,
+                  ),
+                ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    stops: [0, 0.68],
+                    colors: [Color(0xe1261d35), Color(0x00261d35)],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 18,
+                right: 18,
+                bottom: 17,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'In loving memory',
+                      style: TextStyle(
+                        color: paper,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      path != null
+                          ? 'Lizzy'
+                          : family.memorialError ??
+                                (family.memorialLoading
+                                    ? 'Loading Lizzy’s photos…'
+                                    : 'Lizzy’s photos will appear here.'),
+                      style: const TextStyle(color: paper),
+                    ),
+                  ],
+                ),
+              ),
+              if (path != null)
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => viewPhotos(path),
+                    child: Semantics(label: 'View Lizzy’s memorial photos'),
+                  ),
+                ),
+              if (paths.length > 1)
+                Positioned(
+                  top: 9,
+                  right: 10,
+                  child: Row(
+                    children: [
+                      if (!reduceMotion)
+                        IconButton.filledTonal(
+                          tooltip: paused
+                              ? 'Play slideshow'
+                              : 'Pause slideshow',
+                          onPressed: () {
+                            setState(() => paused = !paused);
+                            scheduleSlide();
+                          },
+                          icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+                        ),
+                      IconButton.filledTonal(
+                        tooltip: 'Next memorial photo',
+                        onPressed: () {
+                          timer?.cancel();
+                          timer = null;
+                          advance(1);
+                          scheduleSlide();
+                        },
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              if (path == null && family.memorialError != null)
+                Positioned(
+                  top: 8,
+                  right: 10,
+                  child: IconButton.filledTonal(
+                    tooltip: 'Retry memorial photos',
+                    onPressed: family.loadMemorial,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -676,10 +778,11 @@ class _ReportPostState extends State<_ReportPost> {
 Future<void> saveGalleryPhoto(
   BuildContext context,
   Family family,
-  String path,
-) async {
+  String path, {
+  bool memorial = false,
+}) async {
   try {
-    final bytes = await family.downloadFamilyImage(path);
+    final bytes = await family.downloadFamilyImage(path, memorial: memorial);
     final ext = path.split('.').last;
     final mime = ext == 'jpg' ? 'image/jpeg' : 'image/$ext';
     await FilePicker.saveFile(
@@ -700,10 +803,12 @@ class GalleryPhotoViewer extends StatefulWidget {
     required this.family,
     required this.paths,
     required this.initialPath,
+    this.memorial = false,
   });
   final Family family;
   final List<String> paths;
   final String initialPath;
+  final bool memorial;
   @override
   State<GalleryPhotoViewer> createState() => _GalleryPhotoViewerState();
 }
@@ -728,8 +833,12 @@ class _GalleryPhotoViewerState extends State<GalleryPhotoViewer> {
       actions: [
         IconButton(
           tooltip: 'Download image',
-          onPressed: () =>
-              saveGalleryPhoto(context, widget.family, paths[index]),
+          onPressed: () => saveGalleryPhoto(
+            context,
+            widget.family,
+            paths[index],
+            memorial: widget.memorial,
+          ),
           icon: const Icon(Icons.download_rounded),
         ),
       ],
@@ -802,16 +911,23 @@ class _ImageCount extends StatelessWidget {
 }
 
 class NetworkPhoto extends StatelessWidget {
-  const NetworkPhoto({super.key, required this.url, this.fit = BoxFit.cover});
+  const NetworkPhoto({
+    super.key,
+    required this.url,
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+  });
 
   final String? url;
   final BoxFit fit;
+  final Alignment alignment;
 
   @override
   Widget build(BuildContext context) => switch (url) {
     final address? => Image.network(
       address,
       fit: fit,
+      alignment: alignment,
       errorBuilder: (context, _, _) =>
           const Center(child: Icon(Icons.broken_image_outlined)),
     ),

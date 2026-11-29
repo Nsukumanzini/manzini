@@ -186,6 +186,13 @@ class Family extends ChangeNotifier {
   bool _noticesLoading = false;
   bool _noticesAgain = false;
   bool _photosAgain = false;
+  bool _memorialAgain = false;
+  int _memorialRevision = 0;
+  bool _loadingMemorial = false;
+  bool _memorialLoaded = false;
+  bool get memorialLoading => _loadingMemorial && !_memorialLoaded;
+  String? memorialError;
+  List<String> memorialPaths = const [];
   final _deletedPhotos = <int>{};
   int get updatesUnread => unread('updates');
   bool activityReady = false;
@@ -375,6 +382,8 @@ class Family extends ChangeNotifier {
 
   String? imageUrl(String? path) => _imageLinks[path]?.url;
   StorageFileApi get _bucket => _client!.storage.from('family-photos');
+  StorageFileApi get _memorialBucket =>
+      _client!.storage.from('family-memorial');
 
   bool get configured => _url.isNotEmpty && _publishableKey.isNotEmpty;
 
@@ -470,8 +479,8 @@ class Family extends ChangeNotifier {
   }
 
   Future<void> _openSession() async {
-    // The gallery request starts in parallel with the small profile request.
     unawaited(loadPhotos());
+    unawaited(loadMemorial());
     await _loadRoster();
     _watch();
     unawaited(_syncAndroidToken());
@@ -514,6 +523,12 @@ class Family extends ChangeNotifier {
             unawaited(loadPhotos());
             unawaited(loadActivity());
           },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'family_memorial_photos',
+          callback: (_) => unawaited(loadMemorial()),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -575,6 +590,7 @@ class Family extends ChangeNotifier {
       unawaited(loadNotices());
       unawaited(_loadRoster());
       unawaited(loadPhotos());
+      unawaited(loadMemorial());
       unawaited(_syncAndroidToken());
       if (_chatOpened) unawaited(refresh());
       unawaited(loadActivity());
@@ -1106,7 +1122,142 @@ class Family extends ChangeNotifier {
     }
   }
 
-  Future<void> _signImages(Iterable<String> paths) async {
+  Future<void> loadMemorial() async {
+    final client = _client;
+    final userId = client?.auth.currentUser?.id;
+    if (_disposed || client == null || userId == null) return;
+    if (_loadingMemorial) {
+      _memorialAgain = true;
+      return;
+    }
+    final revision = _memorialRevision;
+    _loadingMemorial = true;
+    if (memorialLoading) _notify();
+    try {
+      final rows = await client
+          .from('family_memorial_photos')
+          .select('object_path')
+          .order('id')
+          .timeout(const Duration(seconds: 10));
+      if (client.auth.currentUser?.id != userId) return;
+      final paths = rows.map((row) => row['object_path'] as String).toList();
+      await _signImages(paths, bucket: _memorialBucket);
+      if (client.auth.currentUser?.id != userId ||
+          revision != _memorialRevision) {
+        return;
+      }
+      _memorialLoaded = true;
+      memorialPaths = paths;
+      memorialError = paths.any((path) => imageUrl(path) == null)
+          ? 'Some memorial photos could not be loaded.'
+          : null;
+    } catch (_) {
+      if (client.auth.currentUser?.id == userId) {
+        memorialError = 'Could not load the memorial photos.';
+      }
+    } finally {
+      _loadingMemorial = false;
+      _notify();
+      if (_memorialAgain) {
+        _memorialAgain = false;
+        unawaited(loadMemorial());
+      }
+    }
+  }
+
+  Future<void> uploadMemorialPhotos(List<Uint8List> images) async {
+    final organizer = me;
+    if (organizer == null || !organizer.canInvite) {
+      throw const ApiFailure('Organizer access is required.');
+    }
+    if (images.isEmpty || images.length > 10) {
+      throw const ApiFailure('Choose up to 10 photos.');
+    }
+    final formats = images.map(_imageFormat).toList();
+    final paths = <String>[];
+    var submitted = false;
+    try {
+      for (var i = 0; i < images.length; i++) {
+        if (me?.id != organizer.id) {
+          throw const ApiFailure('Sign in to finish the upload.');
+        }
+        final (extension, contentType) = formats[i];
+        final path = '${organizer.userId}/${_newObjectId()}.$extension';
+        paths.add(path);
+        await _memorialBucket
+            .uploadBinary(
+              path,
+              images[i],
+              fileOptions: FileOptions(contentType: contentType),
+            )
+            .timeout(const Duration(seconds: 35));
+      }
+      if (me?.id != organizer.id) {
+        throw const ApiFailure('Sign in to finish the upload.');
+      }
+      submitted = true;
+      await _client!
+          .from('family_memorial_photos')
+          .insert([
+            for (final path in paths)
+              {'object_path': path, 'organizer_id': organizer.id},
+          ])
+          .timeout(const Duration(seconds: 12));
+      await loadMemorial();
+    } catch (error) {
+      // Storage policy protects published files if an upload response is lost.
+      if (me?.id == organizer.id) {
+        await _removeMemorialFiles(paths);
+        unawaited(loadMemorial());
+      }
+      if (error is ApiFailure) rethrow;
+      throw ApiFailure(
+        submitted && error is! PostgrestException
+            ? 'Could not confirm the upload. Check the memorial before retrying.'
+            : 'Could not add the memorial photos. Try again.',
+      );
+    }
+  }
+
+  Future<void> deleteMemorialPhoto(String path) async {
+    final organizer = me;
+    if (organizer == null || !organizer.canInvite) {
+      throw const ApiFailure('Organizer access is required.');
+    }
+    try {
+      await _client!
+          .from('family_memorial_photos')
+          .delete()
+          .eq('object_path', path)
+          .select('id')
+          .single()
+          .timeout(const Duration(seconds: 8));
+      if (me?.id != organizer.id) return;
+      _memorialRevision++;
+      memorialPaths = memorialPaths.where((photo) => photo != path).toList();
+      _imageLinks.remove(path);
+      _notify();
+      unawaited(_removeMemorialFiles([path]));
+      unawaited(loadMemorial());
+    } catch (_) {
+      unawaited(loadMemorial());
+      throw const ApiFailure('Could not remove the memorial photo. Try again.');
+    }
+  }
+
+  Future<void> _removeMemorialFiles(List<String> paths) async {
+    if (paths.isEmpty) return;
+    try {
+      await _memorialBucket.remove(paths).timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Files without a published row are private to organizers.
+    }
+  }
+
+  Future<void> _signImages(
+    Iterable<String> paths, {
+    StorageFileApi? bucket,
+  }) async {
     final userId = _client?.auth.currentUser?.id;
     if (userId == null) return;
     final now = DateTime.now();
@@ -1116,7 +1267,7 @@ class Family extends ChangeNotifier {
         .toList();
     if (missing.isEmpty) return;
     try {
-      final results = await _bucket
+      final results = await (bucket ?? _bucket)
           .createSignedUrlsResult(missing, 900)
           .timeout(const Duration(seconds: 10));
       if (_client?.auth.currentUser?.id != userId) return;
@@ -1242,8 +1393,10 @@ class Family extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<Uint8List> downloadFamilyImage(String path) =>
-      _bucket.download(path).timeout(const Duration(seconds: 30));
+  Future<Uint8List> downloadFamilyImage(String path, {bool memorial = false}) =>
+      (memorial ? _memorialBucket : _bucket)
+          .download(path)
+          .timeout(const Duration(seconds: 30));
 
   Future<void> uploadPhoto(Uint8List bytes, {required bool avatar}) async {
     if (!avatar) return uploadPost([bytes], '');
@@ -1411,6 +1564,11 @@ class Family extends ChangeNotifier {
     _chatOpened = false;
     _chatLoaded = false;
     galleryError = null;
+    memorialPaths = const [];
+    memorialError = null;
+    _memorialAgain = false;
+    _memorialLoaded = false;
+    _memorialRevision++;
     _imageLinks.clear();
     syncError = null;
     _notify();

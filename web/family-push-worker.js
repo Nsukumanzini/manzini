@@ -19,7 +19,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification('Manzini Family', {
     body: notification.body || fallback,
     tag: `family-${kind}-${notification.id ?? 'latest'}`,
-    icon: new URL('icons/Icon-192.png', self.registration.scope).href,
+    icon: new URL('icons/Icon-192.png?v=lizzy', self.registration.scope).href,
     data: { address: destination.href },
   }));
 });
