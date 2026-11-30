@@ -52,9 +52,10 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Release artifacts from CI are signed with the Manzini key before publishing.
+            if (System.getenv("MANZINI_BUILD_UNSIGNED_APK") != "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }

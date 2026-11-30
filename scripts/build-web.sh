@@ -18,3 +18,6 @@ export FLUTTER_SUPPRESS_ANALYTICS=true
 "$flutter_bin" build web --no-pub --no-web-resources-cdn \
   --dart-define="SUPABASE_URL=$SUPABASE_URL" \
   --dart-define="SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY"
+
+build_id="${VERCEL_GIT_COMMIT_SHA:-$(git rev-parse --short HEAD)}"
+sed -i "s/__MANZINI_BUILD__/${build_id}/g" build/web/index.html

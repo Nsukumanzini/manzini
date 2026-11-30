@@ -774,7 +774,7 @@ class Family extends ChangeNotifier {
     unawaited(loadNotices());
     unawaited(loadActivity());
     unawaited(_flushOutbox());
-    unawaited(_syncOfflineLibrary());
+    // The periodic sync fills the offline library after the gallery opens.
   }
 
   Future<void> _syncOfflineLibrary() async {

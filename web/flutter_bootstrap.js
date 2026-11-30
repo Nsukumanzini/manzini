@@ -1,33 +1,40 @@
 {{flutter_js}}
 {{flutter_build_config}}
 
-const failStartup = (error) => window.manziniStartupFailed(error);
-const software = new URL(location.href).searchParams.get('render') === 'software';
+const startupUrl = new URL(location.href);
+const software = startupUrl.searchParams.get('render') === 'software';
+const config = { canvasKitForceCpuOnly: software };
+let firstFrame = false;
+window.addEventListener('flutter-first-frame', () => { firstFrame = true; }, { once: true });
 
 _flutter.loader.load({
-  config: { canvasKitForceCpuOnly: software },
+  config,
   onEntrypointLoaded: async (engineInitializer) => {
+    let appRunner;
     try {
-      const appRunner = await engineInitializer.initializeEngine({
-        canvasKitForceCpuOnly: software,
-      });
+      appRunner = await engineInitializer.initializeEngine(config);
+    } catch (error) {
+      // A rejected graphics engine cannot safely restart in the same document.
+      if (!software && !firstFrame) {
+        startupUrl.searchParams.set('render', 'software');
+        location.replace(startupUrl.href);
+        return;
+      }
+      window.manziniStartupFailed(error);
+      return;
+    }
+    try {
       await appRunner.runApp();
     } catch (error) {
-      failStartup(error);
+      window.manziniStartupFailed(error);
     }
   },
-}).catch(failStartup);
+}).catch(window.manziniStartupFailed);
 
-// An older Flutter worker may still be registered. Clear it without
-// delaying the first frame or reloading an open session.
-try {
-  const workerUrl = new URL('flutter_service_worker.js', document.baseURI);
-  navigator.serviceWorker?.getRegistration(workerUrl.href).then((registration) => {
-    const workers = [registration?.active, registration?.waiting, registration?.installing];
-    if (workers.some((worker) => worker && new URL(worker.scriptURL).pathname === workerUrl.pathname)) {
-      return registration.unregister();
-    }
-  }).catch((error) => console.warn('Could not retire the old Flutter service worker', error));
-} catch (error) {
-  console.warn('Service worker storage is unavailable', error);
-}
+// Retire the generated worker from older releases without blocking startup.
+navigator.serviceWorker?.getRegistration().then((registration) => {
+  const workers = [registration?.active, registration?.waiting, registration?.installing];
+  if (workers.some((worker) => worker && new URL(worker.scriptURL).pathname.endsWith('/flutter_service_worker.js'))) {
+    return registration.unregister();
+  }
+}).catch((error) => console.warn('Could not retire the old Flutter service worker', error));
