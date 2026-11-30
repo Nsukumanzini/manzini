@@ -102,7 +102,7 @@ class _ManziniAppState extends State<ManziniApp> {
         cardTheme: CardThemeData(
           color: const Color(0xcfffffff),
           surfaceTintColor: Colors.transparent,
-          shadowColor: const Color(0x427c639d),
+          shadowColor: const Color(0x42387498),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(21),
             side: const BorderSide(color: edge),
@@ -115,7 +115,7 @@ class _ManziniAppState extends State<ManziniApp> {
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: const Color(0xfff6f1fc),
+          fillColor: const Color(0xffeaf5fd),
           labelStyle: const TextStyle(color: muted),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(15),
@@ -172,7 +172,7 @@ class Stage extends StatelessWidget {
           gradient: RadialGradient(
             center: Alignment(0.65, -0.85),
             radius: 1.3,
-            colors: [Color(0xffeee5fb), canvas, Color(0xfff1f8f5)],
+            colors: [Color(0xffd5efff), canvas, Color(0xffeffbfd)],
           ),
         ),
         child: SafeArea(child: SizedBox.expand(child: child)),
@@ -198,7 +198,7 @@ class Glass extends StatelessWidget {
       gradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [paper, Color(0xfffbf7ff)],
+        colors: [paper, Color(0xfff6fbff)],
       ),
     ),
     child: Padding(padding: padding, child: child),
@@ -940,7 +940,7 @@ class _FamilySpaceState extends State<FamilySpace> {
                                         ),
                                         title: Text(destination.label),
                                         selected: selected == destination,
-                                        selectedTileColor: lavenderTint,
+                                        selectedTileColor: waterTint,
                                         onTap: () => go(destination),
                                       ),
                                   ],
@@ -1158,7 +1158,7 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const colors = [lavenderTint, mint, Color(0xfffce3df), Color(0xfffbefcf)];
+    const colors = [waterTint, aquaTint, Color(0xfffce3df), Color(0xfffbefcf)];
     final initials = member.name
         .trim()
         .split(RegExp(r'\s+'))
@@ -1644,17 +1644,17 @@ class MessageBubble extends StatelessWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: mine
-                      ? const [Color(0xff7858b3), Color(0xff5b388c)]
-                      : const [Color(0xfaffffff), Color(0xdaf5f1fa)],
+                      ? const [Color(0xff0862a8), Color(0xff084b87)]
+                      : const [Color(0xfaffffff), Color(0xdaeaf6fd)],
                 ),
                 border: Border.all(
                   color: mine
                       ? const Color(0x60ffffff)
-                      : const Color(0xffe7dff0),
+                      : const Color(0xffd8eaf4),
                 ),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x12654c81),
+                    color: Color(0x12315b7f),
                     blurRadius: 12,
                     offset: Offset(0, 4),
                   ),
@@ -1673,7 +1673,7 @@ class MessageBubble extends StatelessWidget {
                     Text(
                       mine ? 'You' : message.author,
                       style: TextStyle(
-                        color: mine ? const Color(0xfff9ecff) : accent,
+                        color: mine ? const Color(0xffe3f5ff) : accent,
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1694,7 +1694,7 @@ class MessageBubble extends StatelessWidget {
                       Text(
                         time,
                         style: TextStyle(
-                          color: mine ? const Color(0xfff5eafe) : muted,
+                          color: mine ? const Color(0xffe6f6ff) : muted,
                           fontSize: 11,
                         ),
                       ),
@@ -1734,7 +1734,7 @@ class LiquidChatSurface extends StatelessWidget {
       borderRadius: BorderRadius.circular(25),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x165c397d),
+          color: Color(0x16205782),
           blurRadius: 25,
           offset: Offset(0, 8),
         ),
@@ -1745,7 +1745,7 @@ class LiquidChatSurface extends StatelessWidget {
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xffe5d9ee)),
+          border: Border.all(color: const Color(0xffd5eaf7)),
           borderRadius: BorderRadius.circular(25),
         ),
         child: DecoratedBox(
@@ -1753,7 +1753,7 @@ class LiquidChatSurface extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xfffcfaff), Color(0xffeee5fa), Color(0xffeef8f3)],
+              colors: [Color(0xfff7fcff), Color(0xffd6efff), Color(0xffe6f8fc)],
               stops: [0, .58, 1],
             ),
           ),
@@ -1776,7 +1776,7 @@ class FrostedChatBar extends StatelessWidget {
       child: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xdefFFFFF), Color(0x9efcf8ff)],
+            colors: [Color(0xdefFFFFF), Color(0x9ef4fbff)],
           ),
         ),
         child: Padding(padding: padding, child: child),
@@ -1818,7 +1818,7 @@ class ChatModeSelector extends StatelessWidget {
                         : Colors.transparent,
                     foregroundColor: direct == directOption ? accent : muted,
                     elevation: direct == directOption ? 2 : 0,
-                    shadowColor: const Color(0x3a80609f),
+                    shadowColor: const Color(0x3a216a96),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(19),
                     ),
@@ -1850,11 +1850,11 @@ class _ChatEmblem extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: const Color(0xffe5d6f7)),
+      border: Border.all(color: const Color(0xffd3edff)),
       gradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xfffcf8ff), Color(0xffe5d5f7)],
+        colors: [Color(0xfff4fbff), Color(0xffd2ebfd)],
       ),
     ),
     child: SizedBox.square(
@@ -1948,17 +1948,17 @@ class FamilyBottomBar extends StatelessWidget {
                                 end: Alignment.bottomRight,
                                 colors: selected == destination
                                     ? const [
-                                        Color(0xfff4e9ff),
-                                        Color(0xffcdb3f0),
+                                        Color(0xffe4f4ff),
+                                        Color(0xffa5deff),
                                       ]
                                     : const [
                                         Color(0xfaffffff),
-                                        Color(0x8ee5d9f0),
+                                        Color(0x8ed6eafa),
                                       ],
                               ),
                               boxShadow: const [
                                 BoxShadow(
-                                  color: Color(0x38553f78),
+                                  color: Color(0x3820567c),
                                   blurRadius: 4,
                                   offset: Offset(0, 3),
                                 ),

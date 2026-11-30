@@ -73,7 +73,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
               Card(
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: lavenderTint,
+                    backgroundColor: waterTint,
                     foregroundColor: accent,
                     child: Icon(switch (item['kind']) {
                       'notice' => Icons.campaign_outlined,

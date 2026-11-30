@@ -133,7 +133,7 @@ class _ProfilePageState extends State<ProfilePage> {
             Center(
               child: CircleAvatar(
                 radius: 56,
-                backgroundColor: lavenderTint,
+                backgroundColor: waterTint,
                 foregroundColor: accent,
                 child: member.avatarPath == null
                     ? const Icon(Icons.person_outline, size: 42)
@@ -573,8 +573,8 @@ class _CalendarPageState extends State<CalendarPage> {
                           gradient: const LinearGradient(
                             colors: [
                               paper,
-                              Color(0xfff2eafb),
-                              Color(0xffedf8f2),
+                              Color(0xffe4f3fc),
+                              Color(0xffe6f8fc),
                             ],
                           ),
                         ),
@@ -722,7 +722,7 @@ class _CalendarPageState extends State<CalendarPage> {
           backgroundColor: active
               ? accent
               : today
-              ? lavenderTint
+              ? waterTint
               : null,
         ),
         icon: Column(
@@ -761,7 +761,7 @@ class _CalendarPageState extends State<CalendarPage> {
       color: paper,
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: birthday ? lavenderTint : mint,
+          backgroundColor: birthday ? waterTint : aquaTint,
           foregroundColor: accent,
           child: Icon(birthday ? Icons.cake_outlined : Icons.event_outlined),
         ),

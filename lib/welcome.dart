@@ -110,11 +110,11 @@ class _Balloons extends CustomPainter {
   final Animation<double> animation;
 
   static const colors = [
-    Color(0xffa16be1),
+    Color(0xff269de9),
     Color(0xffe36b92),
-    Color(0xff54b6ac),
+    Color(0xff34c0d4),
     Color(0xffffb966),
-    Color(0xff9a8adf),
+    Color(0xff72b9f4),
     Color(0xffee926d),
   ];
 

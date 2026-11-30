@@ -18,13 +18,13 @@ ButtonStyle glassButtonStyle({bool filled = false, bool icon = false}) =>
         final disabled = states.contains(WidgetState.disabled);
         final pressed = states.contains(WidgetState.pressed);
         final colors = switch ((disabled, filled, icon)) {
-          (true, _, _) => const [Color(0x95f1ecf6), Color(0xa9ded5e8)],
+          (true, _, _) => const [Color(0x95edf7fd), Color(0xa9d5e8f4)],
           (_, true, _) =>
             pressed
-                ? const [Color(0xff6341a1), Color(0xff43276f)]
-                : const [Color(0xff7653b1), Color(0xff54348c)],
-          (_, _, true) => const [Color(0x80ffffff), Color(0x12c7a9e5)],
-          _ => const [Color(0xd4ffffff), Color(0x35d0b5ef)],
+                ? const [Color(0xff075b9b), Color(0xff073764)]
+                : const [Color(0xff0865a8), Color(0xff064875)],
+          (_, _, true) => const [Color(0x80ffffff), Color(0x1283ccf1)],
+          _ => const [Color(0xd4ffffff), Color(0x35a5dff8)],
         };
         return DecoratedBox(
           decoration: BoxDecoration(

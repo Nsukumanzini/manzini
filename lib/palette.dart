@@ -1,10 +1,10 @@
 import 'package:flutter/painting.dart';
 
-const ink = Color(0xff261d35);
-const accent = Color(0xff6341a1);
-const muted = Color(0xff665a73);
-const mint = Color(0xffd9f1e6);
-const edge = Color(0xffe4daef);
+const ink = Color(0xff092441);
+const accent = Color(0xff075b9b);
+const muted = Color(0xff435e76);
+const aquaTint = Color(0xffd4f5f9);
+const edge = Color(0xffcbe5f3);
 const paper = Color(0xffffffff);
-const canvas = Color(0xfffaf7fe);
-const lavenderTint = Color(0xffeee4fc);
+const canvas = Color(0xfff3faff);
+const waterTint = Color(0xffdceffd);

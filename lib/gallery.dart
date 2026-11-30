@@ -10,6 +10,7 @@ import 'package:file_picker/file_picker.dart';
 import 'offline_media.dart' as offline_media;
 
 import 'family.dart';
+import 'memorial_song.dart';
 import 'palette.dart';
 import 'text_entry.dart';
 
@@ -167,6 +168,7 @@ class _GalleryViewState extends State<GalleryView> {
               ),
               const SizedBox(height: 14),
               _MemorialCard(family: family),
+              MemorialSong(key: ValueKey(family.me?.userId), family: family),
               if (family.galleryError case final message?)
                 ListTile(
                   title: Text(message),
@@ -402,7 +404,7 @@ class _MemorialCardState extends State<_MemorialCard> {
                   gradient: LinearGradient(
                     begin: Alignment.topRight,
                     end: Alignment.bottomLeft,
-                    colors: [Color(0xffe1d1f0), Color(0xff6a4b89), ink],
+                    colors: [Color(0xff167daf), Color(0xff0b4d83), ink],
                   ),
                 ),
               ),
@@ -472,7 +474,7 @@ class _MemorialCardState extends State<_MemorialCard> {
                   gradient: LinearGradient(
                     begin: Alignment.topRight,
                     end: Alignment.bottomLeft,
-                    colors: [Color(0xffe1d1f0), Color(0xff6a4b89), ink],
+                    colors: [Color(0xff167daf), Color(0xff0b4d83), ink],
                   ),
                 ),
               ),
@@ -507,7 +509,7 @@ class _MemorialCardState extends State<_MemorialCard> {
                     begin: Alignment.bottomCenter,
                     end: Alignment.topCenter,
                     stops: [0, 0.68],
-                    colors: [Color(0xe1261d35), Color(0x00261d35)],
+                    colors: [Color(0xe1092441), Color(0x00092441)],
                   ),
                 ),
               ),
@@ -679,7 +681,7 @@ class _PhotoCardState extends State<PhotoCard> {
         children: [
           ListTile(
             leading: CircleAvatar(
-              backgroundColor: lavenderTint,
+              backgroundColor: waterTint,
               foregroundColor: accent,
               backgroundImage: avatar == null ? null : NetworkImage(avatar),
               child: avatar == null
@@ -871,7 +873,7 @@ class _GalleryAllDialog extends StatelessWidget {
           Positioned.fill(
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-              child: ColoredBox(color: const Color(0xcff8f4fc)),
+              child: ColoredBox(color: const Color(0xcfeef8ff)),
             ),
           ),
           SafeArea(

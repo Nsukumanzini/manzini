@@ -198,12 +198,12 @@ class _EntryState extends State<Entry> {
               constraints: BoxConstraints(maxWidth: wide ? 980 : 500),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: const Color(0xfffdfbff),
+                  color: const Color(0xfff8fcff),
                   border: Border.all(color: edge),
                   borderRadius: BorderRadius.circular(wide ? 30 : 26),
                   boxShadow: const [
                     BoxShadow(
-                      color: Color(0x153e2a60),
+                      color: Color(0x15163c60),
                       blurRadius: 38,
                       offset: Offset(0, 15),
                     ),
@@ -428,7 +428,7 @@ class _EntryState extends State<Entry> {
 InputDecoration _decoration(String label, IconData icon) => InputDecoration(
   labelText: label,
   counterText: '',
-  fillColor: const Color(0xfff7f4fb),
+  fillColor: const Color(0xffedf7fd),
   contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 15),
   prefixIcon: Icon(icon, size: 20, color: muted),
   enabledBorder: OutlineInputBorder(
@@ -446,8 +446,8 @@ class _EntryTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0xfff0eaf7),
-      border: Border.all(color: const Color(0xffece4f4)),
+      color: const Color(0xffe2f2fc),
+      border: Border.all(color: const Color(0xffdaedf9)),
       borderRadius: BorderRadius.circular(13),
     ),
     child: Padding(
@@ -514,7 +514,7 @@ class _EntryArtwork extends StatelessWidget {
       gradient: RadialGradient(
         center: Alignment(.2, .15),
         radius: .85,
-        colors: [Color(0xff16487a), Color(0xff1f2b50), Color(0xff23203d)],
+        colors: [Color(0xff16487a), Color(0xff12385b), Color(0xff123454)],
         stops: [0, .74, 1],
       ),
     ),
@@ -559,12 +559,12 @@ class _ProfilePhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: const Color(0xfff7f4fb),
+    color: const Color(0xffedf7fd),
     borderRadius: BorderRadius.circular(13),
     child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
       leading: CircleAvatar(
-        backgroundColor: lavenderTint,
+        backgroundColor: waterTint,
         foregroundColor: accent,
         backgroundImage: avatar == null ? null : MemoryImage(avatar!),
         child: avatar == null
@@ -606,7 +606,7 @@ class _BirthdayField extends StatelessWidget {
     style: OutlinedButton.styleFrom(
       alignment: Alignment.centerLeft,
       foregroundColor: birthday == null ? muted : ink,
-      backgroundColor: const Color(0xfff7f4fb),
+      backgroundColor: const Color(0xffedf7fd),
       side: const BorderSide(color: edge),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),

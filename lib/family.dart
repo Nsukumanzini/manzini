@@ -1629,6 +1629,33 @@ class Family extends ChangeNotifier {
     }
   }
 
+  bool memorialSongPaused = false;
+
+  Future<Uint8List> loadMemorialSong() async {
+    final client = _client;
+    final userId = me?.userId;
+    if (client == null || userId == null) {
+      throw const ApiFailure('Sign in to listen to the memorial song.');
+    }
+    final cacheKey = '$userId:memorial-song:v1';
+    final saved = await offline_media.readOfflineMedia(cacheKey);
+    if (me?.userId != userId) throw StateError('The account changed.');
+    if (saved != null) return saved;
+
+    final row = await client
+        .from('family_memorial_song')
+        .select('recording_base64')
+        .eq('id', 1)
+        .single()
+        .timeout(const Duration(seconds: 20));
+    final bytes = base64Decode(row['recording_base64'] as String);
+    if (me?.userId != userId) throw StateError('The account changed.');
+    unawaited(
+      offline_media.saveOfflineMedia(cacheKey, bytes).catchError((Object _) {}),
+    );
+    return bytes;
+  }
+
   Future<void> loadMemorial() async {
     final client = _client;
     final userId = client?.auth.currentUser?.id;
@@ -2228,6 +2255,7 @@ class Family extends ChangeNotifier {
     _channel = null;
     if (channel != null) unawaited(_client!.removeChannel(channel));
     me = null;
+    memorialSongPaused = false;
     _androidRegisteredToken = null;
     messages = [];
     accounts = [];
