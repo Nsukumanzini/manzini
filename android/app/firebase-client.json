@@ -1,0 +1,21 @@
+{
+  "project_info": {
+    "project_id": "manzini-c502a",
+    "project_number": "913288475807"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:913288475807:android:ad3db3519be5096a749eaa",
+        "android_client_info": {
+          "package_name": "com.manzinifamily.manzini"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyC0L-pfjNENIUttZI6Qn1M6nj5vrcLBN8M"
+        }
+      ]
+    }
+  ]
+}

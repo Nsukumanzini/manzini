@@ -19,6 +19,7 @@ jobs:
       SUPABASE_URL: https://jsxawrjoyebjhzubmmfc.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_Kh7TPy0OwYWpad8RCiGuUA_SzsIS60v
       MANZINI_BUILD_UNSIGNED_APK: 'true'
+      MANZINI_REQUIRE_FIREBASE: 'true'
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

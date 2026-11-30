@@ -6,7 +6,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val firebaseConfig = file("google-services.json")
+// CI uses the minimal Android client settings from the Firebase project.
+val firebaseConfig = file("google-services.json").takeIf { it.isFile }
+    ?: file("firebase-client.json")
+check(System.getenv("MANZINI_REQUIRE_FIREBASE") != "true" || firebaseConfig.isFile) {
+    "Firebase client settings are required for the Android release."
+}
 val firebase = if (firebaseConfig.isFile) JsonSlurper().parse(firebaseConfig) as Map<*, *> else null
 
 android {
