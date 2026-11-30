@@ -36,3 +36,8 @@ void listenForAndroidNotifications(void Function(Map<String, String>)? open) {
           },
   );
 }
+
+Future<void> openAndroidWebApp() => _channel.invokeMethod<void>('openWebApp');
+
+Future<bool> androidAlertsAllowed() async =>
+    await _channel.invokeMethod<bool>('alertsAllowed') ?? false;

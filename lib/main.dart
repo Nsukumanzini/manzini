@@ -310,7 +310,7 @@ class FamilySpace extends StatefulWidget {
   State<FamilySpace> createState() => _FamilySpaceState();
 }
 
-class _FamilySpaceState extends State<FamilySpace> {
+class _FamilySpaceState extends State<FamilySpace> with WidgetsBindingObserver {
   Destination selected = Destination.gallery;
   final draft = TextEditingController();
   bool sending = false;
@@ -323,6 +323,10 @@ class _FamilySpaceState extends State<FamilySpace> {
   bool checkingActivity = false;
   bool devicePrompt = false;
   bool requestingDevice = false;
+  bool checkingDevice = false;
+  bool nativeAlertsAvailable = true;
+  bool androidPermissionFlowStarted = false;
+  int bannerRevision = 0;
   OverlayEntry? alertOverlay;
   Timer? alertTimer;
   UploadAttachment? attachment;
@@ -332,6 +336,7 @@ class _FamilySpaceState extends State<FamilySpace> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(openPushDestination(Uri.base.queryParameters));
@@ -345,27 +350,55 @@ class _FamilySpaceState extends State<FamilySpace> {
     });
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && isAndroidApp) {
+      unawaited(checkDeviceAlerts());
+    }
+  }
+
   Future<void> checkDeviceAlerts() async {
-    final supported =
-        browserPushSupported ||
-        (isAndroidApp && await androidDevicePushSupported());
-    if (!supported) return;
-    var enabled = false;
+    if (checkingDevice ||
+        requestingDevice ||
+        (!isAndroidApp && !browserPushSupported)) {
+      return;
+    }
+    checkingDevice = true;
     try {
-      enabled = await widget.family.devicePushEnabled();
-    } catch (_) {}
-    if (!mounted || enabled) return;
-    setState(() => devicePrompt = true);
-    if (isAndroidApp || browserPushPermissionGranted) {
-      await enableDeviceAlerts();
+      final available = !isAndroidApp || await androidDevicePushSupported();
+      var enabled = false;
+      if (available) {
+        try {
+          enabled = await widget.family.devicePushEnabled();
+        } catch (_) {}
+      }
+      if (!mounted || requestingDevice) return;
+      setState(() {
+        nativeAlertsAvailable = available;
+        devicePrompt = !enabled;
+      });
+      final resumeAndroidSetup =
+          isAndroidApp &&
+          available &&
+          !enabled &&
+          androidPermissionFlowStarted &&
+          await androidAlertsAllowed();
+      if ((!isAndroidApp && !enabled && browserPushPermissionGranted) ||
+          resumeAndroidSetup) {
+        await enableDeviceAlerts();
+      }
+    } finally {
+      checkingDevice = false;
     }
   }
 
   Future<void> enableDeviceAlerts() async {
     if (requestingDevice) return;
     setState(() => requestingDevice = true);
+    if (isAndroidApp) androidPermissionFlowStarted = true;
     try {
       await widget.family.enableDevicePush();
+      androidPermissionFlowStarted = false;
       if (mounted) setState(() => devicePrompt = false);
     } catch (error) {
       if (mounted) {
@@ -387,7 +420,12 @@ class _FamilySpaceState extends State<FamilySpace> {
     alertOverlay = null;
   }
 
-  void showBanner(String text, IconData icon, {VoidCallback? onOpen}) {
+  void showBanner(
+    String text,
+    IconData icon, {
+    String title = 'Manzini Family',
+    VoidCallback? onOpen,
+  }) {
     dismissBanner();
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
@@ -404,9 +442,9 @@ class _FamilySpaceState extends State<FamilySpace> {
               child: LiquidChatSurface(
                 child: ListTile(
                   leading: _ChatEmblem(icon: icon),
-                  title: const Text(
-                    'Manzini Family',
-                    style: TextStyle(fontWeight: FontWeight.w800),
+                  title: Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   subtitle: Text(text, style: const TextStyle(color: ink)),
                   onTap: onOpen == null
@@ -665,10 +703,23 @@ class _FamilySpaceState extends State<FamilySpace> {
           'family' => ('New message in the family chat', Icons.groups_outlined),
           _ => ('You have a new direct message', Icons.chat_bubble_outline),
         };
-        showBanner(
-          messages.length > 1 ? 'New family activity' : text,
-          icon,
-          onOpen: showActivity,
+        final latest = latestActivity[key]!;
+        final revision = ++bannerRevision;
+        unawaited(
+          widget.family.activityPreview(key, latest).then((preview) {
+            final lifecycle = WidgetsBinding.instance.lifecycleState;
+            if (!mounted ||
+                revision != bannerRevision ||
+                (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+              return;
+            }
+            showBanner(
+              preview?.body ?? text,
+              icon,
+              title: preview?.title ?? 'Manzini Family',
+              onOpen: showActivity,
+            );
+          }),
         );
       }
     });
@@ -786,6 +837,7 @@ class _FamilySpaceState extends State<FamilySpace> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     dismissBanner();
     listenForAndroidNotifications(null);
     draft.dispose();
@@ -858,7 +910,8 @@ class _FamilySpaceState extends State<FamilySpace> {
                         ),
                       ),
                     ),
-                  if (devicePrompt &&
+                  if (selected == Destination.gallery &&
+                      devicePrompt &&
                       MediaQuery.viewInsetsOf(context).bottom == 0)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -869,14 +922,22 @@ class _FamilySpaceState extends State<FamilySpace> {
                             Icons.notifications_active_outlined,
                             color: accent,
                           ),
-                          title: const Text(
-                            'Get family alerts when the app is closed',
+                          title: Text(
+                            nativeAlertsAvailable
+                                ? 'Get family alerts when the app is closed'
+                                : 'Use the web app for alerts when closed',
                           ),
                           trailing: TextButton(
                             onPressed: requestingDevice
                                 ? null
-                                : enableDeviceAlerts,
-                            child: const Text('Allow alerts'),
+                                : nativeAlertsAvailable
+                                ? enableDeviceAlerts
+                                : openAndroidWebApp,
+                            child: Text(
+                              nativeAlertsAvailable
+                                  ? 'Allow notifications'
+                                  : 'Open web app',
+                            ),
                           ),
                         ),
                       ),
@@ -1279,18 +1340,30 @@ class _DirectoryViewState extends State<DirectoryView> {
               member.name,
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
-            subtitle: member.id == family.me?.id ? const Text('You') : null,
+            subtitle: member.id == family.me?.id
+                ? const Text('You')
+                : member.birthday == null
+                ? null
+                : Text(
+                    MaterialLocalizations.of(
+                      context,
+                    ).formatShortMonthDay(member.birthday!),
+                  ),
             trailing: onChat == null
                 ? null
                 : Badge.count(
                     count: family.unread('direct:${member.id}'),
                     isLabelVisible: family.unread('direct:${member.id}') > 0,
-                    child: const Icon(
-                      Icons.arrow_forward_rounded,
-                      color: accent,
+                    child: IconButton(
+                      tooltip: 'Chat with ${member.name}',
+                      icon: const Icon(
+                        Icons.chat_bubble_outline,
+                        color: accent,
+                      ),
+                      onPressed: () => onChat!(member),
                     ),
                   ),
-            onTap: onChat == null ? null : () => onChat!(member),
+            onTap: () => openMemberProfile(context, family, member.id),
           ),
         ),
         const SizedBox(height: 10),
@@ -1350,12 +1423,17 @@ class ChatView extends StatelessWidget {
                     icon: const Icon(Icons.arrow_back),
                   ),
                 if (peer case final member?)
-                  Avatar(
-                    member: member,
-                    url: family.imageUrl(member.avatarPath),
-                    offlineKey: member.avatarPath == null
-                        ? null
-                        : family.offlineImageKey(member.avatarPath!),
+                  IconButton(
+                    tooltip: 'View ${member.name}’s profile',
+                    onPressed: () =>
+                        openMemberProfile(context, family, member.id),
+                    icon: Avatar(
+                      member: member,
+                      url: family.imageUrl(member.avatarPath),
+                      offlineKey: member.avatarPath == null
+                          ? null
+                          : family.offlineImageKey(member.avatarPath!),
+                    ),
                   )
                 else
                   const _ChatEmblem(icon: Icons.groups_rounded),

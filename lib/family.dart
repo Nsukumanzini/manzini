@@ -20,6 +20,7 @@ class Member {
     this.canInvite = false,
     this.avatarPath,
     this.disabled = false,
+    this.birthday,
   });
   Member.fromJson(Json json)
     : this(
@@ -29,6 +30,7 @@ class Member {
         canInvite: json['can_invite'] as bool,
         avatarPath: json['avatar_path'] as String?,
         disabled: json['disabled_at'] != null,
+        birthday: _sharedBirthday(json['family_birthdays']),
       );
 
   final int id;
@@ -37,6 +39,15 @@ class Member {
   final bool canInvite;
   final String? avatarPath;
   final bool disabled;
+  final DateTime? birthday;
+
+  static DateTime? _sharedBirthday(Object? data) {
+    if (data is! Map) return null;
+    final month = data['birth_month'];
+    final day = data['birth_day'];
+    if (month is! int || day is! int) return null;
+    return DateTime(2000, month, day);
+  }
 }
 
 class FamilyPhoto {
@@ -186,7 +197,7 @@ class Family extends ChangeNotifier {
   static const _messageFields =
       'id, member_id, body, sent_at, attachment, family_members!inner(name)';
   static const _memberFields =
-      'id, user_id, name, can_invite, avatar_path, disabled_at';
+      'id, user_id, name, can_invite, avatar_path, disabled_at, family_birthdays(birth_month,birth_day)';
   static const _photoFields =
       'id, member_id, object_path, caption, extra_paths, comment_count, created_at, family_members!family_photos_member_id_fkey!inner(name), family_photo_reactions(member_id)';
   static const _pageSize = 30;
@@ -295,7 +306,10 @@ class Family extends ChangeNotifier {
           params: {'address': token, 'enabled': true},
         )
         .timeout(const Duration(seconds: 8));
-    if (saved && me?.userId == owner) _androidRegisteredToken = token;
+    if (!saved || me?.userId != owner) {
+      throw const ApiFailure('Could not register this device. Try again.');
+    }
+    _androidRegisteredToken = token;
   }
 
   Future<void> _syncAndroidToken() async {
@@ -932,6 +946,7 @@ class Family extends ChangeNotifier {
           callback: (_) {
             calendarRevision++;
             _notify();
+            unawaited(_loadRoster());
           },
         )
         .onPostgresChanges(
@@ -1019,6 +1034,27 @@ class Family extends ChangeNotifier {
         _activityAgain = false;
         unawaited(loadActivity());
       }
+    }
+  }
+
+  Future<({String title, String body})?> activityPreview(
+    String stream,
+    int entry,
+  ) async {
+    final client = _client;
+    final owner = me?.userId;
+    if (client == null || owner == null) return null;
+    try {
+      final row = await client
+          .rpc<Json?>(
+            'family_activity_preview',
+            params: {'stream': stream, 'entry': entry},
+          )
+          .timeout(const Duration(seconds: 5));
+      if (row == null || me?.userId != owner) return null;
+      return (title: row['title'] as String, body: row['body'] as String);
+    } catch (_) {
+      return null;
     }
   }
 

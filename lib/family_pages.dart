@@ -61,13 +61,13 @@ class ActivityPage extends StatelessWidget {
                 title: Text('You’re all caught up'),
               ),
             for (final entry in family.activity.entries)
-              ListTile(
-                leading: Icon(
-                  entry.key == 'gallery' || entry.key == 'comments'
-                      ? Icons.photo_outlined
-                      : Icons.chat_outlined,
-                ),
-                title: Text(switch (entry.key) {
+              _ActivityPreviewTile(
+                key: ValueKey((entry.key, entry.value.latest)),
+                family: family,
+                stream: entry.key,
+                latest: entry.value.latest,
+                count: entry.value.count,
+                fallbackTitle: switch (entry.key) {
                   'gallery' => 'New photos',
                   'comments' => 'New photo comments',
                   'updates' => 'Family updates',
@@ -80,9 +80,7 @@ class ActivityPage extends StatelessWidget {
                             .firstOrNull
                             ?.name ??
                         'Direct chat',
-                }),
-                subtitle: Text('${entry.value.count} unread'),
-                trailing: const Icon(Icons.chevron_right),
+                },
                 onTap: () {
                   Navigator.of(context).pop();
                   onOpen(entry.key);
@@ -91,6 +89,141 @@ class ActivityPage extends StatelessWidget {
           ],
         ),
       ),
+    ),
+  );
+}
+
+class _ActivityPreviewTile extends StatefulWidget {
+  const _ActivityPreviewTile({
+    super.key,
+    required this.family,
+    required this.stream,
+    required this.latest,
+    required this.count,
+    required this.fallbackTitle,
+    required this.onTap,
+  });
+
+  final Family family;
+  final String stream;
+  final int latest;
+  final int count;
+  final String fallbackTitle;
+  final VoidCallback onTap;
+
+  @override
+  State<_ActivityPreviewTile> createState() => _ActivityPreviewTileState();
+}
+
+class _ActivityPreviewTileState extends State<_ActivityPreviewTile> {
+  late final preview = widget.family.activityPreview(
+    widget.stream,
+    widget.latest,
+  );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: preview,
+    builder: (context, snapshot) {
+      final alert = snapshot.data;
+      return ListTile(
+        leading: Icon(switch (widget.stream) {
+          'gallery' => Icons.photo_outlined,
+          'comments' => Icons.mode_comment_outlined,
+          'updates' => Icons.campaign_outlined,
+          _ => Icons.chat_outlined,
+        }),
+        title: Text(alert?.title ?? widget.fallbackTitle),
+        subtitle: Text(
+          alert?.body ?? '${widget.count} unread',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Badge.count(count: widget.count),
+        onTap: widget.onTap,
+      );
+    },
+  );
+}
+
+Future<void> openMemberProfile(BuildContext context, Family family, int id) =>
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _MemberProfilePage(family: family, id: id),
+      ),
+    );
+
+class _MemberProfilePage extends StatelessWidget {
+  const _MemberProfilePage({required this.family, required this.id});
+
+  final Family family;
+  final int id;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Family profile')),
+    body: ListenableBuilder(
+      listenable: family,
+      builder: (context, _) {
+        final member = family.accounts
+            .where((member) => member.id == id && !member.disabled)
+            .firstOrNull;
+        if (member == null) {
+          return const Center(child: Text('This profile is unavailable.'));
+        }
+        final path = member.avatarPath;
+        final birthday = member.birthday;
+        return Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(20),
+              children: [
+                Center(
+                  child: CircleAvatar(
+                    radius: 86,
+                    backgroundColor: waterTint,
+                    foregroundColor: accent,
+                    child: path == null
+                        ? const Icon(Icons.person_outline_rounded, size: 64)
+                        : ClipOval(
+                            child: SizedBox.square(
+                              dimension: 172,
+                              child: NetworkPhoto(
+                                url: family.imageUrl(path),
+                                offlineKey: family.offlineImageKey(path),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  member.name,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 20),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.cake_outlined, color: accent),
+                    title: const Text('Birthday'),
+                    subtitle: Text(
+                      birthday == null
+                          ? 'Birthday not shared'
+                          : MaterialLocalizations.of(
+                              context,
+                            ).formatShortMonthDay(birthday),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     ),
   );
 }

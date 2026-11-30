@@ -53,7 +53,7 @@ class FamilyMessagingService : FirebaseMessagingService() {
     private fun oldBuilder() = Notification.Builder(this)
 
     companion object {
-        private const val CHANNEL = "family_activity"
+        const val CHANNEL = "family_activity"
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT < 26) return
             val manager = context.getSystemService(NotificationManager::class.java)

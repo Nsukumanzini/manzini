@@ -1,7 +1,7 @@
 import webPush from "npm:web-push@3.6.7";
 import { firebaseAccessToken, sendAndroid, type FirebaseAccount } from "./firebase.ts";
 
-type Payload = { kind: string; id: number; photo?: number; peer?: number; eventCount?: number; updateKind?: string };
+type Payload = { kind: string; id: number; photo?: number; peer?: number; eventCount?: number; updateKind?: string; title?: string; body?: string };
 
 function description(payload: Payload) {
   switch (payload.kind) {
@@ -89,7 +89,11 @@ Deno.serve(async (request) => {
     }
     if (!payload) return new Response(null, { status: 204 });
     const push = payload as Payload;
-    const data = { ...push, body: description(push) };
+    const data = {
+      ...push,
+      title: push.title || (kind === "calendar" ? "Family calendar" : "Manzini Family"),
+      body: push.body || description(push),
+    };
     const browserSends = Promise.allSettled((subscriptions as Subscription[])
       .filter((subscription) => isPushService(subscription.endpoint))
       .map(async (subscription) => {
@@ -121,7 +125,7 @@ Deno.serve(async (request) => {
         const account = JSON.parse(keys.family_firebase_service_account) as FirebaseAccount;
         const token = await firebaseAccessToken(account);
         const androidData = Object.fromEntries(Object.entries(push).map(([key, value]) => [key, String(value)]));
-        const notification = { title: "Manzini Family", body: data.body };
+        const notification = { title: data.title, body: data.body };
         await Promise.allSettled((android as string[]).map(async (address) => {
           try {
             if (await sendAndroid(account, token, address, notification, androidData) === "expired") {

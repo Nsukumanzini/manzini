@@ -16,7 +16,7 @@ self.addEventListener('push', (event) => {
   if (Number.isSafeInteger(notification.peer)) destination.searchParams.set('peer', notification.peer);
   if (Number.isSafeInteger(notification.photo)) destination.searchParams.set('photo', notification.photo);
   const fallback = kind === 'gallery' ? 'A new photo is in the family gallery.' : 'You have new family activity.';
-  event.waitUntil(self.registration.showNotification('Manzini Family', {
+  event.waitUntil(self.registration.showNotification(notification.title || 'Manzini Family', {
     body: notification.body || fallback,
     tag: `family-${kind}-${notification.id ?? 'latest'}`,
     icon: new URL('icons/Icon-192.png?v=lizzy', self.registration.scope).href,
