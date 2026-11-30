@@ -1,5 +1,7 @@
 import 'dart:async';
 
+// Match the app's Material import across Flutter SDK versions.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'family.dart';
@@ -16,7 +18,7 @@ class MemorialSong extends StatefulWidget {
 }
 
 class _MemorialSongState extends State<MemorialSong>
-    with WidgetsBindingObserver, AutomaticKeepAliveClientMixin {
+    with WidgetsBindingObserver, AutomaticKeepAliveClientMixin<MemorialSong> {
   final _audio = MemorialAudio();
   bool _ready = false;
   bool _busy = true;
@@ -98,8 +100,9 @@ class _MemorialSongState extends State<MemorialSong>
         await _play();
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'The playback control failed. Try again.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
