@@ -3,5 +3,8 @@
   "framework": null,
   "installCommand": "true",
   "buildCommand": "bash scripts/build-web.sh",
-  "outputDirectory": "build/web"
+  "outputDirectory": "build/web",
+  "rewrites": [
+    { "source": "/download", "destination": "/download.html" }
+  ]
 }
